@@ -1,30 +1,42 @@
-using LogitechG29.Sample.Input;
 using UnityEngine;
 
 public class CarDriveController : MonoBehaviour
 {
     [Header("References")]
     [SerializeField] private Rigidbody carRigidbody;
-    [SerializeField] private InputControllerReader inputReader;
 
-    [Header("Mode Selector")]
-    [SerializeField] private bool useKeyboard = true;
+    [Header("Input Names")]
+    [SerializeField] private string steerAxisName = "Horizontal";
+    [SerializeField] private string throttleAxisName = "Throttle4DOF";
+    [SerializeField] private string brakeAxisName = "Brake4DOF";
+
+    [Header("Invert Pedals")]
+    [SerializeField] private bool invertThrottle = true;
+    [SerializeField] private bool invertBrake = true;
 
     [Header("Car Physics Settings")]
-    [SerializeField] private float motorForce = 1500f;
-    [SerializeField] private float maxSpeed = 25f;
-    [SerializeField] private float steeringSpeed = 100f;
+    [SerializeField] private float motorForce = 100f; // Сила тяги
+    [SerializeField] private float maxSpeed = 15f;
+    [SerializeField] private float steeringSpeed = 80f;
+    [SerializeField] private float throttleSmoothness = 10f;
+
+    private float _currentThrottle = 0f;
+    private float _currentBrake = 0f;
+
+    // Данные для экрана
+    [HideInInspector] public float debugThrottle = 0f;
+    [HideInInspector] public float debugBrake = 0f;
+    [HideInInspector] public float debugSteer = 0f;
+    [HideInInspector] public float debugRawThrottle = 0f;
+    [HideInInspector] public float debugRawBrake = 0f;
 
     void Start()
     {
-        if (carRigidbody == null)
-        {
-            carRigidbody = GetComponent<Rigidbody>();
-        }
-
+        if (carRigidbody == null) carRigidbody = GetComponent<Rigidbody>();
         if (carRigidbody != null)
         {
             carRigidbody.centerOfMass = new Vector3(0, -0.6f, 0);
+            carRigidbody.linearDamping = 0.5f;
         }
     }
 
@@ -32,53 +44,54 @@ public class CarDriveController : MonoBehaviour
     {
         if (carRigidbody == null) return;
 
-        float moveInput = 0f;
-        float steer = 0f;
+        // Используем GetAxis (он сглаживает рывки), а не GetAxisRaw
+        float steer = Input.GetAxis(steerAxisName);
+        float rawThrottle = Input.GetAxis(throttleAxisName);
+        float rawBrake = Input.GetAxis(brakeAxisName);
 
-        if (useKeyboard)
+        debugRawThrottle = rawThrottle;
+        debugRawBrake = rawBrake;
+
+        // Переводим из [-1..1] в [0..1]
+        float targetThrottle = Mathf.Clamp01((rawThrottle + 1f) / 2f);
+        float targetBrake = Mathf.Clamp01((rawBrake + 1f) / 2f);
+
+        if (invertThrottle) targetThrottle = 1f - targetThrottle;
+        if (invertBrake) targetBrake = 1f - targetBrake;
+
+        // Сглаживание нажатия
+        _currentThrottle = Mathf.Lerp(_currentThrottle, targetThrottle, Time.fixedDeltaTime * throttleSmoothness);
+        _currentBrake = Mathf.Lerp(_currentBrake, targetBrake, Time.fixedDeltaTime * throttleSmoothness);
+
+        debugThrottle = _currentThrottle;
+        debugBrake = _currentBrake;
+        debugSteer = steer;
+
+        float moveInput = _currentThrottle - _currentBrake;
+
+        // Текущая скорость (без учета вертикального падения)
+        Vector3 flatVel = new Vector3(carRigidbody.linearVelocity.x, 0, carRigidbody.linearVelocity.z);
+
+        // --- ДВИЖЕНИЕ ---
+        // Снизили порог до 0.001, чтобы машина реагировала на малейший сигнал
+        if (Mathf.Abs(moveInput) > 0.001f && flatVel.magnitude < maxSpeed)
         {
-            // РЕЖИМ КЛАВИАТУРЫ (WASD)
-            moveInput = Input.GetAxis("Vertical");
-            steer = Input.GetAxis("Horizontal");
-        }
-        else
-        {
-            // РЕЖИМ РУЛЯ И ПЕДАЛЕЙ LOGITECH G29
-            if (inputReader != null)
-            {
-                float throttle = inputReader.Throttle;
-                float brake = inputReader.Brake;
-
-                moveInput = throttle - brake;
-            }
+            // VelocityChange обеспечивает моментальный отклик без учета массы
+            carRigidbody.AddForce(transform.forward * moveInput * motorForce, ForceMode.VelocityChange);
         }
 
-        if (Mathf.Abs(moveInput) > 0.05f)
-        {
-            carRigidbody.AddForce(transform.forward * moveInput * motorForce);
-        }
-        else
-        {
-            Vector3 horizontalVel = new Vector3(carRigidbody.linearVelocity.x, 0, carRigidbody.linearVelocity.z);
-            horizontalVel = Vector3.Lerp(horizontalVel, Vector3.zero, Time.fixedDeltaTime * 4f);
-            carRigidbody.linearVelocity = new Vector3(horizontalVel.x, carRigidbody.linearVelocity.y, horizontalVel.z);
-
-            if (horizontalVel.magnitude < 0.1f)
-            {
-                carRigidbody.linearVelocity = new Vector3(0, carRigidbody.linearVelocity.y, 0);
-            }
-        }
-
+        // --- ПОВОРОТ ---
         if (Mathf.Abs(steer) > 0.01f)
         {
-            transform.Rotate(Vector3.up * steer * steeringSpeed * Time.fixedDeltaTime);
+            Quaternion turnRotation = Quaternion.Euler(0f, steer * steeringSpeed * Time.fixedDeltaTime, 0f);
+            carRigidbody.MoveRotation(carRigidbody.rotation * turnRotation);
         }
 
-        Vector3 currentHorizontalVel = new Vector3(carRigidbody.linearVelocity.x, 0, carRigidbody.linearVelocity.z);
-        if (currentHorizontalVel.magnitude > maxSpeed)
+        // --- ОГРАНИЧЕНИЕ СКОРОСТИ ---
+        if (flatVel.magnitude > maxSpeed)
         {
-            currentHorizontalVel = currentHorizontalVel.normalized * maxSpeed;
-            carRigidbody.linearVelocity = new Vector3(currentHorizontalVel.x, carRigidbody.linearVelocity.y, currentHorizontalVel.z);
+            Vector3 limitedVel = flatVel.normalized * maxSpeed;
+            carRigidbody.linearVelocity = new Vector3(limitedVel.x, carRigidbody.linearVelocity.y, limitedVel.z);
         }
     }
 }

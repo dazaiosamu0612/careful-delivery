@@ -1,66 +1,83 @@
-using System.Collections;
 using UnityEngine;
-using _2DOF;
 
-public class CarTelemetryHandler : MonoBehaviour
+public class CarTelemetryHandler4DOF : MonoBehaviour
 {
-    [SerializeField] private Transform vehicleTransform;
-    [SerializeField] private Rigidbody carRigidbody;
+    [Header("Ссылки")]
+    public Transform vehicleTransform;
+    public Rigidbody carRigidbody;
 
-    private SendingData _sendingData;
-    private ObjectTelemetryData _telemetryDataData;
+    private _4DOF.MotionTelemetrySender _sender;
 
-    private const float WAIT_TIME = SendingData.WAIT_TIME / 1000f;
+    private Vector3 _lastVelocity;
+    private Vector3 _accel;
+    private float _yawRate;
+    private float _heave;
+    private float _holdTimer;
 
-    private void Awake()
+    private const float SMOOTHING = 0.05f;
+    private const float IMPACT_HOLD = 0.12f;
+
+    void Start()
     {
-        _sendingData = new SendingData();
-        _telemetryDataData = _sendingData.ObjectTelemetryData;
-    }
-
-    private void OnEnable()
-    {
-        _sendingData.SendingStart();
-        StartCoroutine(TelemetryHandler());
-    }
-
-    private void OnDisable()
-    {
-        StopCoroutine(TelemetryHandler());
-        _sendingData.SendingStop();
-    }
-
-    private IEnumerator TelemetryHandler()
-    {
-        while (true)
+        _sender = new _4DOF.MotionTelemetrySender();
+        try
         {
-            if (_telemetryDataData == null)
-            {
-                yield return new WaitForSeconds(WAIT_TIME * 10f);
-                continue;
-            }
-
-            UpdateVelocity();
-            UpdateAngles();
-
-            yield return new WaitForSeconds(WAIT_TIME);
+            _sender.Start();
+        }
+        catch (System.Exception)
+        {
+            Debug.LogWarning("X-DOF не запущен, но игра продолжается");
         }
     }
 
-    private void UpdateVelocity()
+    void OnDisable()
     {
-        _telemetryDataData.Velocity = carRigidbody.linearVelocity;
+        try { _sender.Stop(); } catch (System.Exception) { }
     }
 
-    private void UpdateAngles()
+    void FixedUpdate()
     {
-        var rotation = vehicleTransform.rotation;
-        var euler = rotation.eulerAngles;
+        if (carRigidbody == null || _sender == null) return;
 
-        rotation.x = euler.x > 180 ? euler.x - 360 : euler.x;
-        rotation.y = euler.y > 180 ? euler.y - 360 : euler.y;
-        rotation.z = euler.z > 180 ? euler.z - 360 : euler.z;
+        float dt = Time.fixedDeltaTime;
+        float k = 1f - Mathf.Exp(-dt / SMOOTHING);
 
-        _telemetryDataData.Angles = rotation.eulerAngles;
+        // 1. Ускорение в осях машины
+        Vector3 velocity = carRigidbody.linearVelocity;
+        Vector3 accel = carRigidbody.transform.InverseTransformDirection((velocity - _lastVelocity) / dt);
+        _lastVelocity = velocity;
+        _accel = Vector3.Lerp(_accel, accel, k);
+
+        // 2. Вертикаль (Heave) с удержанием пика удара
+        float vertical = Mathf.Clamp(accel.y, -20f, 20f);
+        if (Mathf.Abs(vertical) >= Mathf.Abs(_heave))
+        {
+            _heave = vertical;
+            _holdTimer = IMPACT_HOLD;
+        }
+        else if (_holdTimer > 0f)
+        {
+            _holdTimer -= dt;
+        }
+        else
+        {
+            _heave = Mathf.Lerp(_heave, vertical, k);
+        }
+
+        // 3. Скорость рыскания (Yaw)
+        Vector3 angular = carRigidbody.transform.InverseTransformDirection(carRigidbody.angularVelocity);
+        _yawRate = Mathf.Lerp(_yawRate, angular.y * Mathf.Rad2Deg, k);
+
+        // 4. Углы (Pitch, Roll)
+        Vector3 euler = vehicleTransform.eulerAngles;
+        float pitch = Mathf.DeltaAngle(0f, euler.x);
+        float roll = Mathf.DeltaAngle(0f, euler.z);
+
+        // Отправка данных с защитой от вылетов (если X-DOF закрыт)
+        try
+        {
+            _sender.Data.Set(pitch, roll, _yawRate, _accel.z, _accel.x, _heave);
+        }
+        catch (System.Exception) { }
     }
 }
