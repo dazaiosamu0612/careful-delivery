@@ -13,12 +13,11 @@ public class ScreenDebugger : MonoBehaviour
         style.normal.textColor = Color.green;
 
         string text = $"<b>ДИАГНОСТИКА</b>\n" +
-                      $"Газ (итог): {carController.debugThrottle:F2}\n" +
-                      $"Тормоз (итог): {carController.debugBrake:F2}\n" +
-                      $"Сырой Газ: {carController.debugRawThrottle:F2}\n" +
-                      $"Сырой Тормоз: {carController.debugRawBrake:F2}\n" +
-                      $"Руль: {carController.debugSteer:F2}\n" +
-                      $"Скорость: {carController.GetComponent<Rigidbody>().linearVelocity.magnitude:F1} м/с";
+                      $"Скорость: {carController.debugSpeedKmh:F0} км/ч\n" +
+                      $"-------------------\n" +
+                      $"Газ: {carController.debugThrottle:F2}\n" +
+                      $"Тормоз: {carController.debugBrake:F2}\n" +
+                      $"Руль: {carController.debugSteer:F2}";
 
         GUI.Label(new Rect(20, 20, 500, 250), text, style);
     }

@@ -14,25 +14,19 @@ public class CarTelemetryHandler4DOF : MonoBehaviour
     private float _heave;
     private float _holdTimer;
 
-    private const float SMOOTHING = 0.05f;
+    // Увеличили сглаживание с 0.05 до 0.2, чтобы движения были плавными
+    private const float SMOOTHING = 0.2f;
     private const float IMPACT_HOLD = 0.12f;
 
     void Start()
     {
         _sender = new _4DOF.MotionTelemetrySender();
-        try
-        {
-            _sender.Start();
-        }
-        catch (System.Exception)
-        {
-            Debug.LogWarning("X-DOF не запущен, но игра продолжается");
-        }
+        try { _sender.Start(); } catch { }
     }
 
     void OnDisable()
     {
-        try { _sender.Stop(); } catch (System.Exception) { }
+        try { _sender.Stop(); } catch { }
     }
 
     void FixedUpdate()
@@ -42,42 +36,41 @@ public class CarTelemetryHandler4DOF : MonoBehaviour
         float dt = Time.fixedDeltaTime;
         float k = 1f - Mathf.Exp(-dt / SMOOTHING);
 
-        // 1. Ускорение в осях машины
+        // 1. Ускорение
         Vector3 velocity = carRigidbody.linearVelocity;
-        Vector3 accel = carRigidbody.transform.InverseTransformDirection((velocity - _lastVelocity) / dt);
+        Vector3 rawAccel = carRigidbody.transform.InverseTransformDirection((velocity - _lastVelocity) / dt);
         _lastVelocity = velocity;
-        _accel = Vector3.Lerp(_accel, accel, k);
+        _accel = Vector3.Lerp(_accel, rawAccel, k);
 
-        // 2. Вертикаль (Heave) с удержанием пика удара
-        float vertical = Mathf.Clamp(accel.y, -20f, 20f);
+        // Ограничиваем ускорение, чтобы кресло не билось об ограничители
+        _accel.x = Mathf.Clamp(_accel.x, -5f, 5f); // Sway
+        _accel.z = Mathf.Clamp(_accel.z, -5f, 5f); // Surge
+
+        // 2. Вертикаль (Heave) с удержанием
+        float vertical = Mathf.Clamp(rawAccel.y, -10f, 10f);
         if (Mathf.Abs(vertical) >= Mathf.Abs(_heave))
         {
             _heave = vertical;
             _holdTimer = IMPACT_HOLD;
         }
-        else if (_holdTimer > 0f)
-        {
-            _holdTimer -= dt;
-        }
-        else
-        {
-            _heave = Mathf.Lerp(_heave, vertical, k);
-        }
+        else if (_holdTimer > 0f) _holdTimer -= dt;
+        else _heave = Mathf.Lerp(_heave, vertical, k);
 
-        // 3. Скорость рыскания (Yaw)
+        // 3. Скорость рыскания (Yaw) - сглаживаем и ограничиваем
         Vector3 angular = carRigidbody.transform.InverseTransformDirection(carRigidbody.angularVelocity);
-        _yawRate = Mathf.Lerp(_yawRate, angular.y * Mathf.Rad2Deg, k);
+        float rawYaw = angular.y * Mathf.Rad2Deg;
+        _yawRate = Mathf.Lerp(_yawRate, rawYaw, k);
+        _yawRate = Mathf.Clamp(_yawRate, -60f, 60f); // Не даем креслу резко крутиться
 
         // 4. Углы (Pitch, Roll)
         Vector3 euler = vehicleTransform.eulerAngles;
         float pitch = Mathf.DeltaAngle(0f, euler.x);
         float roll = Mathf.DeltaAngle(0f, euler.z);
 
-        // Отправка данных с защитой от вылетов (если X-DOF закрыт)
         try
         {
             _sender.Data.Set(pitch, roll, _yawRate, _accel.z, _accel.x, _heave);
         }
-        catch (System.Exception) { }
+        catch { }
     }
 }
