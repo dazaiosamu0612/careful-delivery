@@ -2,23 +2,21 @@ using UnityEngine;
 
 public class ScreenDebugger : MonoBehaviour
 {
-    public CarDriveController carController;
+    public CarInputManager inputManager;
+    public Rigidbody carRigidbody;
 
     void OnGUI()
     {
-        if (carController == null) return;
+        if (inputManager == null || carRigidbody == null) return;
 
         GUIStyle style = new GUIStyle(GUI.skin.label);
-        style.fontSize = 22;
+        style.fontSize = 20;
         style.normal.textColor = Color.green;
 
-        string text = $"<b>ÄÈÀÃÍÎÑÒÈÊÀ</b>\n" +
-                      $"Ñêîğîñòü: {carController.debugSpeedKmh:F0} êì/÷\n" +
-                      $"-------------------\n" +
-                      $"Ãàç: {carController.debugThrottle:F2}\n" +
-                      $"Òîğìîç: {carController.debugBrake:F2}\n" +
-                      $"Ğóëü: {carController.debugSteer:F2}";
+        float speedKmh = carRigidbody.linearVelocity.magnitude * 3.6f;
 
-        GUI.Label(new Rect(20, 20, 500, 250), text, style);
+        string text = $"<b>ÑÏÈÄÎÌÅÒĞ: {speedKmh:F0} êì/÷</b>\n\n" + inputManager.GetDebugText();
+
+        GUI.Label(new Rect(20, 20, 600, 300), text, style);
     }
 }
