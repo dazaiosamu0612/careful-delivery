@@ -7483,8 +7483,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3289244ca39bfd1459457e7072a46f8f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  inputManager: {fileID: 0}
-  carRigidbody: {fileID: 0}
+  inputManager: {fileID: 992979321}
+  carRigidbody: {fileID: 992979311}
 --- !u!1001 &331983861
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -18421,6 +18421,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5d369261f00260841ad5e5184b10e84f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+--- !u!114 &992979324
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 992979309}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6522ef19a6501e04db75bacdcb2f0444, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  smoothing: 0.05
+  impactHold: 0.12
 --- !u!65 &997343482
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -22167,6 +22181,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 68199d01a2b63d245a3d7f2e85637814, type: 3}
       insertIndex: -1
       addedObject: {fileID: 992979320}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 68199d01a2b63d245a3d7f2e85637814, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 992979324}
   m_SourcePrefab: {fileID: 100100000, guid: 68199d01a2b63d245a3d7f2e85637814, type: 3}
 --- !u!4 &1177854330 stripped
 Transform:

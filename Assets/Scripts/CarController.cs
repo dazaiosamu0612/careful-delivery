@@ -114,16 +114,29 @@ public class CarController : MonoBehaviour
         float currentBrakeTorque = 0f;
         float absoluteSpeed = Mathf.Abs(speed);
 
-        if (brake > 0.01f) currentBrakeTorque = brakeTorque * brake;
-        else if (reverse > 0.01f)
+        float backwardInput = Mathf.Max(brake, reverse);
+
+        if (backwardInput > 0.01f)
         {
-            if (speed > directionChangeSpeedThreshold) currentBrakeTorque = brakeTorque * reverse;
-            else if (speed > -maxReverseSpeed) torque = -reverseTorque * reverse;
+            if (speed > directionChangeSpeedThreshold)
+            {
+                currentBrakeTorque = brakeTorque * backwardInput;
+            }
+            else if (speed > -maxReverseSpeed)
+            {
+                torque = -reverseTorque * backwardInput;
+            }
         }
         else if (currentThrottle > 0.01f)
         {
-            if (speed < -directionChangeSpeedThreshold) currentBrakeTorque = brakeTorque * currentThrottle;
-            else if (speed < maxForwardSpeed) torque = motorTorque * currentThrottle;
+            if (speed < -directionChangeSpeedThreshold)
+            {
+                currentBrakeTorque = brakeTorque * currentThrottle;
+            }
+            else if (speed < maxForwardSpeed)
+            {
+                torque = motorTorque * currentThrottle;
+            }
         }
         else if (absoluteSpeed > 0.15f)
         {
