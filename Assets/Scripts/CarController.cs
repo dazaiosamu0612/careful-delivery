@@ -3,24 +3,18 @@ using UnityEngine;
 [RequireComponent(typeof(Rigidbody), typeof(CarInputManager))]
 public class CarController : MonoBehaviour
 {
-    [Header("Wheel Colliders (Пустые объекты с коллайдерами)")]
+    [Header("Wheel Colliders")]
     [SerializeField] private WheelCollider frontLeftWheel;
     [SerializeField] private WheelCollider frontRightWheel;
     [SerializeField] private WheelCollider rearLeftWheel;
     [SerializeField] private WheelCollider rearRightWheel;
 
-    [Header("Wheel Models (Оставь пустым, раз нет моделей колес)")]
-    [SerializeField] private Transform frontLeftModel;
-    [SerializeField] private Transform frontRightModel;
-    [SerializeField] private Transform rearLeftModel;
-    [SerializeField] private Transform rearRightModel;
-
     [Header("Drive Settings - 4WD")]
     [SerializeField] private float maxForwardSpeed = 15f;
-    [SerializeField] private float maxReverseSpeed = 4f;
-    [SerializeField] private float motorTorque = 400f;
+    [SerializeField] private float maxReverseSpeed = 5f;
+    [SerializeField] private float motorTorque = 800f; // Увеличили тягу
     [SerializeField] private float brakeTorque = 2500f;
-    [SerializeField] private float reverseTorque = 250f;
+    [SerializeField] private float reverseTorque = 600f; // Увеличили силу заднего хода
 
     [Header("Throttle Response")]
     [SerializeField] private float throttleIncreaseRate = 3f;
@@ -31,8 +25,9 @@ public class CarController : MonoBehaviour
     [SerializeField] private float rollingResistanceTorque = 25f;
 
     [Header("Steering")]
-    [SerializeField] private float maxSteeringAngle = 20f;
-    [SerializeField] private float steeringSpeed = 5f;
+    [Tooltip("Увеличили угол, чтобы лучше поворачивала")]
+    [SerializeField] private float maxSteeringAngle = 35f;
+    [SerializeField] private float steeringSpeed = 8f;
     [SerializeField] private float highSpeedSteeringReduction = 0.5f;
 
     [Header("Anti-Roll Bar")]
@@ -40,11 +35,7 @@ public class CarController : MonoBehaviour
     [SerializeField] private float rearAntiRoll = 2500f;
 
     private CarInputManager inputManager;
-
-    [Header("Rigidbody")]
     [SerializeField] private Vector3 centerOfMass = new Vector3(0f, -0.5f, 0f);
-
-    [Header("Braking")]
     [SerializeField] private float directionChangeSpeedThreshold = 0.5f;
 
     private Rigidbody rb;
@@ -62,23 +53,16 @@ public class CarController : MonoBehaviour
 
     private void FixedUpdate()
     {
-        if (frontLeftWheel == null || frontRightWheel == null || rearLeftWheel == null || rearRightWheel == null)
-        {
-            Debug.LogError("Не все WheelCollider назначены в CarController!");
-            return;
-        }
+        if (frontLeftWheel == null || frontRightWheel == null || rearLeftWheel == null || rearRightWheel == null) return;
 
         ReadInput();
         UpdateThrottle();
 
         float speed = Vector3.Dot(rb.linearVelocity, transform.forward);
-        float absoluteSpeed = Mathf.Abs(speed);
-
-        UpdateSteering(absoluteSpeed);
+        UpdateSteering(Mathf.Abs(speed));
         UpdateDrive(speed);
 
         ApplyAntiRollBar();
-        UpdateWheelModels();
     }
 
     private void ReadInput()
@@ -114,29 +98,22 @@ public class CarController : MonoBehaviour
         float currentBrakeTorque = 0f;
         float absoluteSpeed = Mathf.Abs(speed);
 
+        // Тормоз и сцепление работают как тормоз/задний ход
         float backwardInput = Mathf.Max(brake, reverse);
 
         if (backwardInput > 0.01f)
         {
             if (speed > directionChangeSpeedThreshold)
-            {
                 currentBrakeTorque = brakeTorque * backwardInput;
-            }
             else if (speed > -maxReverseSpeed)
-            {
                 torque = -reverseTorque * backwardInput;
-            }
         }
         else if (currentThrottle > 0.01f)
         {
             if (speed < -directionChangeSpeedThreshold)
-            {
                 currentBrakeTorque = brakeTorque * currentThrottle;
-            }
             else if (speed < maxForwardSpeed)
-            {
                 torque = motorTorque * currentThrottle;
-            }
         }
         else if (absoluteSpeed > 0.15f)
         {
@@ -185,20 +162,5 @@ public class CarController : MonoBehaviour
         float dist = wheel.suspensionDistance;
         if (dist <= 0.001f) return 0f;
         return Mathf.Clamp01((-localHit.y - wheel.radius) / dist);
-    }
-
-    private void UpdateWheelModels()
-    {
-        if (frontLeftModel != null) UpdateWheelModel(frontLeftWheel, frontLeftModel);
-        if (frontRightModel != null) UpdateWheelModel(frontRightWheel, frontRightModel);
-        if (rearLeftModel != null) UpdateWheelModel(rearLeftWheel, rearLeftModel);
-        if (rearRightModel != null) UpdateWheelModel(rearRightWheel, rearRightModel);
-    }
-
-    private void UpdateWheelModel(WheelCollider col, Transform model)
-    {
-        col.GetWorldPose(out Vector3 pos, out Quaternion rot);
-        model.position = pos;
-        model.rotation = rot;
     }
 }
