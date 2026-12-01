@@ -1,43 +1,63 @@
-using _4DOF;
+п»їusing _4DOF;
 using UnityEngine;
 
 [RequireComponent(typeof(Rigidbody))]
 public class MotionTelemetryHandler : MonoBehaviour
 {
     [Header("Telemetry Settings")]
-    [Tooltip("Чем больше значение, тем плавнее (и медленнее) двигается кресло")]
-    [SerializeField] private float smoothing = 0.15f;
+    [Tooltip("Р§РµРј Р±РѕР»СЊС€Рµ Р·РЅР°С‡РµРЅРёРµ, С‚РµРј РїР»Р°РІРЅРµРµ Рё РјСЏРіС‡Рµ РѕС‚РєР»РёРє РїР»Р°С‚С„РѕСЂРјС‹")]
+    [SerializeField] private float smoothing = 0.25f;
 
-    [Header("Limits (чтобы кресло не трясло)")]
-    [SerializeField] private float maxAngle = 10f;     // Максимальный наклон (градусы)
-    [SerializeField] private float maxAccel = 4f;      // Максимальное ускорение
-    [SerializeField] private float maxYawRate = 40f;   // Максимальная скорость поворота
+    [Tooltip("РћС‚СЃРµРєР°РµС‚ РјРµР»РєРёР№ С€СѓРј СѓСЃРєРѕСЂРµРЅРёР№ РѕС‚ РєРѕР»С‘СЃ Рё С„РёР·РёРєРё")]
+    [SerializeField] private float accelDeadzone = 0.35f;
+
+    [Header("Axes Enable (РґР»СЏ Р±С‹СЃС‚СЂРѕР№ РїСЂРѕРІРµСЂРєРё РЅР° 4DOF)")]
+    [SerializeField] private bool enableSurge = true;
+    [SerializeField] private bool enableSway = true;
+    [SerializeField] private bool enableHeave = false;
+    [SerializeField] private bool enableYawRate = false;
+    [SerializeField] private bool enablePitchRoll = true;
+
+    [Header("Limits (РѕРіСЂР°РЅРёС‡РµРЅРёСЏ РґР»СЏ Р±РµР·РѕРїР°СЃРЅРѕСЃС‚Рё Рё РїР»Р°РІРЅРѕСЃС‚Рё)")]
+    [SerializeField] private float maxAngle = 8f;
+    [SerializeField] private float maxAccel = 3f;
+    [SerializeField] private float maxYawRate = 25f;
 
     private Rigidbody body;
     private MotionTelemetrySender sender;
     private bool isSenderReady = false;
 
     private Vector3 lastVelocity;
-    private Vector3 acceleration;
-    private float yawRate;
-    private float heave;
+    private Vector3 smoothAccel;
+    private float smoothYawRate;
+    private float smoothHeave;
 
     private void OnEnable()
     {
         body = GetComponent<Rigidbody>();
         lastVelocity = body.linearVelocity;
+        smoothAccel = Vector3.zero;
+        smoothYawRate = 0f;
+        smoothHeave = 0f;
+
         try
         {
             sender = new MotionTelemetrySender();
             sender.Start();
             isSenderReady = true;
         }
-        catch { isSenderReady = false; }
+        catch
+        {
+            isSenderReady = false;
+        }
     }
 
     private void OnDisable()
     {
-        if (isSenderReady && sender != null) { try { sender.Stop(); } catch { } }
+        if (isSenderReady && sender != null)
+        {
+            try { sender.Stop(); } catch { }
+        }
     }
 
     private void FixedUpdate()
@@ -45,33 +65,62 @@ public class MotionTelemetryHandler : MonoBehaviour
         if (!isSenderReady || body == null) return;
 
         float dt = Time.fixedDeltaTime;
-        float k = 1f - Mathf.Exp(-dt / smoothing);
+        if (dt <= 0.0001f) return;
 
-        // 1. Вычисляем ускорение и сглаживаем
+        float k = 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, smoothing));
+
+        // 1. РЎС‡РёС‚Р°РµРј Р»РѕРєР°Р»СЊРЅРѕРµ СѓСЃРєРѕСЂРµРЅРёРµ Рё СЃСЂР°Р·Сѓ СЃРіР»Р°Р¶РёРІР°РµРј, С‡С‚РѕР±С‹ РЅРµ СѓСЃРёР»РёРІР°С‚СЊ РґР¶РёС‚С‚РµСЂ dt
         Vector3 velocity = body.linearVelocity;
-        Vector3 rawAcceleration = transform.InverseTransformDirection((velocity - lastVelocity) / dt);
+        Vector3 worldAccel = (velocity - lastVelocity) / dt;
         lastVelocity = velocity;
-        acceleration = Vector3.Lerp(acceleration, rawAcceleration, k);
 
-        // 2. Ограничиваем ускорения
-        float surge = Mathf.Clamp(acceleration.z, -maxAccel, maxAccel); // Вперед/назад
-        float sway = Mathf.Clamp(acceleration.x, -maxAccel, maxAccel);  // Влево/вправо
-        float vertical = Mathf.Clamp(rawAcceleration.y, -maxAccel, maxAccel);
+        Vector3 localAccel = transform.InverseTransformDirection(worldAccel);
+        smoothAccel = Vector3.Lerp(smoothAccel, localAccel, k);
 
-        heave = Mathf.Lerp(heave, vertical, k);
+        float surge = 0f;
+        float sway = 0f;
+        if (enableSurge)
+        {
+            float cleanSurge = ApplyDeadzone(smoothAccel.z, accelDeadzone);
+            surge = Mathf.Clamp(cleanSurge, -maxAccel, maxAccel);
+        }
 
-        // 3. Скорость рыскания (Yaw)
-        Vector3 angular = transform.InverseTransformDirection(body.angularVelocity);
-        float rawYaw = angular.y * Mathf.Rad2Deg;
-        yawRate = Mathf.Lerp(yawRate, rawYaw, k);
-        yawRate = Mathf.Clamp(yawRate, -maxYawRate, maxYawRate);
+        if (enableSway)
+        {
+            float cleanSway = ApplyDeadzone(smoothAccel.x, accelDeadzone);
+            sway = Mathf.Clamp(cleanSway, -maxAccel, maxAccel);
+        }
 
-        // 4. Углы наклона (Pitch, Roll)
-        Vector3 euler = transform.eulerAngles;
-        float pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.x), -maxAngle, maxAngle);
-        float roll = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.z), -maxAngle, maxAngle);
+        // 2. Р’РµСЂС‚РёРєР°Р»СЊ (heave) РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ РІС‹РєР»СЋС‡РµРЅР°, С‡С‚РѕР±С‹ РЅРµ Р»РѕРІРёС‚СЊ С€СѓРј РїРѕРґРІРµСЃРєРё Рё РіСЂР°РІРёС‚Р°С†РёРё
+        float heave = 0f;
+        if (enableHeave)
+        {
+            float cleanVertical = ApplyDeadzone(smoothAccel.y, accelDeadzone * 1.5f);
+            smoothHeave = Mathf.Lerp(smoothHeave, cleanVertical, k);
+            heave = Mathf.Clamp(smoothHeave, -maxAccel, maxAccel);
+        }
 
-        // Отправляем сглаженные данные в 4DOF
+        // 3. РЎРєРѕСЂРѕСЃС‚СЊ СЂС‹СЃРєР°РЅРёСЏ (yawRate)
+        float yawRate = 0f;
+        if (enableYawRate)
+        {
+            Vector3 angular = transform.InverseTransformDirection(body.angularVelocity);
+            float rawYawDeg = angular.y * Mathf.Rad2Deg;
+            float cleanYaw = Mathf.Abs(rawYawDeg) < 1.5f ? 0f : rawYawDeg;
+            smoothYawRate = Mathf.Lerp(smoothYawRate, cleanYaw, k);
+            yawRate = Mathf.Clamp(smoothYawRate, -maxYawRate, maxYawRate);
+        }
+
+        // 4. РЈРіР»С‹ РЅР°РєР»РѕРЅР° РєСѓР·РѕРІР°
+        float pitch = 0f;
+        float roll = 0f;
+        if (enablePitchRoll)
+        {
+            Vector3 euler = transform.eulerAngles;
+            pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.x), -maxAngle, maxAngle);
+            roll = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.z), -maxAngle, maxAngle);
+        }
+
         try
         {
             sender.Data.Set(pitch, roll, yawRate, surge, sway, heave);
@@ -80,5 +129,11 @@ public class MotionTelemetryHandler : MonoBehaviour
         {
             isSenderReady = false;
         }
+    }
+
+    private float ApplyDeadzone(float value, float deadzone)
+    {
+        if (Mathf.Abs(value) <= deadzone) return 0f;
+        return value - Mathf.Sign(value) * deadzone;
     }
 }
