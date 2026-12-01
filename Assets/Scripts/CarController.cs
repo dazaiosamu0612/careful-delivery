@@ -1,166 +1,184 @@
 using UnityEngine;
 
-[RequireComponent(typeof(Rigidbody), typeof(CarInputManager))]
+[RequireComponent(typeof(Rigidbody), typeof(BoxCollider), typeof(CarInputManager))]
 public class CarController : MonoBehaviour
 {
-    [Header("Wheel Colliders")]
-    [SerializeField] private WheelCollider frontLeftWheel;
-    [SerializeField] private WheelCollider frontRightWheel;
-    [SerializeField] private WheelCollider rearLeftWheel;
-    [SerializeField] private WheelCollider rearRightWheel;
+    [Header("Настройки скорости")]
+    private const float TopSpeed = 70f / 3.6f; // Максимальная скорость (~70 км/ч)
+    private const float ReverseSpeed = 15f / 3.6f; // Скорость заднего хода
+    private const float AccelerationTime = 4f; // Время разгона до 100 км/ч
+    private const float ReverseAccelerationTime = 1.75f;
 
-    [Header("Drive Settings - 4WD")]
-    [SerializeField] private float maxForwardSpeed = 15f;
-    [SerializeField] private float maxReverseSpeed = 5f;
-    [SerializeField] private float motorTorque = 800f; // РЈРІРµР»РёС‡РёР»Рё С‚СЏРіСѓ
-    [SerializeField] private float brakeTorque = 2500f;
-    [SerializeField] private float reverseTorque = 600f; // РЈРІРµР»РёС‡РёР»Рё СЃРёР»Сѓ Р·Р°РґРЅРµРіРѕ С…РѕРґР°
+    [Header("Поверхности дороги")]
+    [Tooltip("Выбери слой (Layer), на котором лежит земля/дорога")]
+    [SerializeField] private LayerMask groundLayer;
 
-    [Header("Throttle Response")]
-    [SerializeField] private float throttleIncreaseRate = 3f;
-    [SerializeField] private float throttleReleaseRate = 5f;
+    private Rigidbody body;
+    private BoxCollider chassis;
+    private CarInputManager input;
 
-    [Header("Coasting and Engine Braking")]
-    [SerializeField] private float engineBrakingTorque = 120f;
-    [SerializeField] private float rollingResistanceTorque = 25f;
-
-    [Header("Steering")]
-    [Tooltip("РЈРІРµР»РёС‡РёР»Рё СѓРіРѕР», С‡С‚РѕР±С‹ Р»СѓС‡С€Рµ РїРѕРІРѕСЂР°С‡РёРІР°Р»Р°")]
-    [SerializeField] private float maxSteeringAngle = 35f;
-    [SerializeField] private float steeringSpeed = 8f;
-    [SerializeField] private float highSpeedSteeringReduction = 0.5f;
-
-    [Header("Anti-Roll Bar")]
-    [SerializeField] private float frontAntiRoll = 2500f;
-    [SerializeField] private float rearAntiRoll = 2500f;
-
-    private CarInputManager inputManager;
-    [SerializeField] private Vector3 centerOfMass = new Vector3(0f, -0.5f, 0f);
-    [SerializeField] private float directionChangeSpeedThreshold = 0.5f;
-
-    private Rigidbody rb;
-    private float throttle, currentThrottle, brake, reverse, steering;
-    private float currentSteeringAngle;
+    private Vector3 smoothedNormal;
+    private Vector3[] probeOffsets;
+    private Vector3[] groundPoints = new Vector3[4];
 
     private void Awake()
     {
-        rb = GetComponent<Rigidbody>();
-        inputManager = GetComponent<CarInputManager>();
-        rb.mass = 1200f;
-        rb.interpolation = RigidbodyInterpolation.Interpolate;
-        rb.centerOfMass = centerOfMass;
+        input = GetComponent<CarInputManager>();
+        body = GetComponent<Rigidbody>();
+        chassis = GetComponent<BoxCollider>();
+
+        // Блокируем физическое вращение (машина будет поворачиваться скриптом)
+        body.constraints = RigidbodyConstraints.FreezeRotation;
+        smoothedNormal = body.rotation * Vector3.up;
+
+        // Настраиваем 4 точки (луча) для проверки пола под колесами
+        float side = chassis.size.x * 0.35f;
+        float end = chassis.size.z * 0.35f;
+        probeOffsets = new Vector3[]
+        {
+            new Vector3(-side, 0f, -end),
+            new Vector3(side, 0f, -end),
+            new Vector3(-side, 0f, end),
+            new Vector3(side, 0f, end)
+        };
     }
 
     private void FixedUpdate()
     {
-        if (frontLeftWheel == null || frontRightWheel == null || rearLeftWheel == null || rearRightWheel == null) return;
+        // Получаем данные из нашего CarInputManager (WheelInput или Клавиатура)
+        float steering = input.Steering;
+        float gas = input.Throttle;
+        float brake = input.Brake;
 
-        ReadInput();
-        UpdateThrottle();
-
-        float speed = Vector3.Dot(rb.linearVelocity, transform.forward);
-        UpdateSteering(Mathf.Abs(speed));
-        UpdateDrive(speed);
-
-        ApplyAntiRollBar();
+        Drive(gas, brake, steering, Time.fixedDeltaTime);
     }
 
-    private void ReadInput()
+    private void Drive(float pedal, float brake, float steering, float step)
     {
-        steering = Mathf.Clamp(inputManager.Steering, -1f, 1f);
-        throttle = Mathf.Clamp01(inputManager.Throttle);
-        brake = Mathf.Clamp01(inputManager.Brake);
-        reverse = Mathf.Clamp01(inputManager.Reverse);
-    }
-
-    private void UpdateThrottle()
-    {
-        float targetThrottle = (brake > 0.01f || reverse > 0.01f) ? 0f : throttle;
-        float changeRate = targetThrottle > currentThrottle ? throttleIncreaseRate : throttleReleaseRate;
-        currentThrottle = Mathf.MoveTowards(currentThrottle, targetThrottle, changeRate * Time.fixedDeltaTime);
-    }
-
-    private void UpdateSteering(float speed)
-    {
-        float speedFactor = Mathf.InverseLerp(0f, maxForwardSpeed, speed);
-        float steeringFactor = Mathf.Lerp(1f, highSpeedSteeringReduction, speedFactor);
-        float targetAngle = steering * maxSteeringAngle * steeringFactor;
-
-        currentSteeringAngle = Mathf.MoveTowards(currentSteeringAngle, targetAngle, steeringSpeed * maxSteeringAngle * Time.fixedDeltaTime);
-
-        frontLeftWheel.steerAngle = currentSteeringAngle;
-        frontRightWheel.steerAngle = currentSteeringAngle;
-    }
-
-    private void UpdateDrive(float speed)
-    {
-        float torque = 0f;
-        float currentBrakeTorque = 0f;
-        float absoluteSpeed = Mathf.Abs(speed);
-
-        // РўРѕСЂРјРѕР· Рё СЃС†РµРїР»РµРЅРёРµ СЂР°Р±РѕС‚Р°СЋС‚ РєР°Рє С‚РѕСЂРјРѕР·/Р·Р°РґРЅРёР№ С…РѕРґ
-        float backwardInput = Mathf.Max(brake, reverse);
-
-        if (backwardInput > 0.01f)
+        // Проверяем, есть ли под машиной земля
+        if (!ReadGround(out Vector3 normal, out Vector3 surfacePoint))
         {
-            if (speed > directionChangeSpeedThreshold)
-                currentBrakeTorque = brakeTorque * backwardInput;
-            else if (speed > -maxReverseSpeed)
-                torque = -reverseTorque * backwardInput;
-        }
-        else if (currentThrottle > 0.01f)
-        {
-            if (speed < -directionChangeSpeedThreshold)
-                currentBrakeTorque = brakeTorque * currentThrottle;
-            else if (speed < maxForwardSpeed)
-                torque = motorTorque * currentThrottle;
-        }
-        else if (absoluteSpeed > 0.15f)
-        {
-            float speedFactor = Mathf.Clamp01(absoluteSpeed / maxForwardSpeed);
-            float resistanceTorque = (engineBrakingTorque + rollingResistanceTorque) * speedFactor;
-            torque = (speed > 0f) ? -resistanceTorque : resistanceTorque;
+            return; // Если улетели с карты - ничего не делаем
         }
 
-        ApplyTorque(torque);
-        ApplyBrake(currentBrakeTorque);
+        smoothedNormal = Vector3.Lerp(smoothedNormal, normal, step * 8f).normalized;
+
+        // Векторы направления машины
+        Vector3 forward = Vector3.ProjectOnPlane(body.rotation * Vector3.forward, normal).normalized;
+        Vector3 right = Vector3.Cross(normal, forward);
+        Vector3 velocity = body.linearVelocity;
+
+        float speed = Vector3.Dot(velocity, forward);
+        float sideSpeed = Vector3.Dot(velocity, right);
+
+        float targetSpeed = 0f;
+        float acceleration = 2f;
+
+        // --- ЛОГИКА ДВИЖЕНИЯ И ЗАДНЕГО ХОДА ---
+        if (brake > 0.05f)
+        {
+            // Если нажимаем тормоз на месте (или едем очень медленно) — включается задний ход
+            if (speed <= 0.05f && pedal == 0f)
+            {
+                targetSpeed = -Mathf.Min(ReverseSpeed, TopSpeed);
+                acceleration = brake * ReverseSpeed / ReverseAccelerationTime;
+            }
+            else
+            {
+                // Иначе просто тормозим
+                acceleration = 12f * brake;
+            }
+        }
+        else if (pedal > 0.05f)
+        {
+            targetSpeed = TopSpeed;
+            acceleration = pedal * TopSpeed / AccelerationTime;
+        }
+
+        // Защита от резкого реверса, если машина катится вперед, а мы жмем назад
+        if (targetSpeed != 0f && speed * Mathf.Sign(targetSpeed) < -0.15f)
+        {
+            targetSpeed = 0f;
+            acceleration = 10f;
+        }
+
+        // --- СЦЕПЛЕНИЕ И ПОВОРОТЫ ---
+        // Чем выше скорость, тем хуже сцепление (машину чуть-чуть сносит)
+        float drift = Mathf.InverseLerp(40f / 3.6f, TopSpeed, speed) * Mathf.Abs(steering);
+        float grip = Mathf.Lerp(14f, 9f, drift);
+
+        // Высчитываем новую скорость
+        float nextSpeed = Mathf.MoveTowards(speed, targetSpeed, acceleration * step);
+        float nextSideSpeed = Mathf.MoveTowards(sideSpeed, 0f, grip * step);
+
+        Vector3 roadVelocity = Vector3.ClampMagnitude(forward * nextSpeed + right * nextSideSpeed, TopSpeed);
+
+        // Прижимаем машину к дороге (чтобы не скакала на кочках)
+        float heightSpeed = FollowRoadHeight(normal, surfacePoint, step);
+
+        // Применяем скорость к Rigidbody
+        body.linearVelocity = roadVelocity + normal * heightSpeed;
+
+        // Поворот руля
+        float turnRate = Mathf.Lerp(105f, 55f, Mathf.Abs(speed) / TopSpeed);
+        float steeringStrength = Mathf.InverseLerp(0.15f, 1.5f, Mathf.Abs(speed));
+        float direction = Mathf.Sign(speed);
+
+        if (targetSpeed != 0f)
+        {
+            steeringStrength = Mathf.Max(steeringStrength, 0.6f);
+            direction = Mathf.Sign(targetSpeed);
+        }
+
+        // Применяем поворот к Rigidbody (MoveRotation)
+        forward = Quaternion.AngleAxis(steering * turnRate * steeringStrength * direction * step, normal) * forward;
+        body.MoveRotation(Quaternion.LookRotation(
+            Vector3.ProjectOnPlane(forward, smoothedNormal), smoothedNormal));
     }
 
-    private void ApplyTorque(float torque)
+    private float FollowRoadHeight(Vector3 normal, Vector3 surfacePoint, float step)
     {
-        frontLeftWheel.motorTorque = torque; frontRightWheel.motorTorque = torque;
-        rearLeftWheel.motorTorque = torque; rearRightWheel.motorTorque = torque;
+        // Удерживает центр машины на нужной высоте от земли
+        Vector3 center = body.position + body.rotation * chassis.center;
+        float height = Vector3.Dot(center - surfacePoint, normal);
+        float targetHeight = chassis.size.y / 2f + 0.035f;
+        float heightSpeed = Vector3.Dot(body.linearVelocity, normal);
+        float nextHeight = Mathf.SmoothDamp(height, targetHeight, ref heightSpeed, 0.2f, 4f, step);
+
+        return (nextHeight - height) / step - Vector3.Dot(Physics.gravity, normal) * step;
     }
 
-    private void ApplyBrake(float torque)
+    private bool ReadGround(out Vector3 normal, out Vector3 surfacePoint)
     {
-        frontLeftWheel.brakeTorque = torque; frontRightWheel.brakeTorque = torque;
-        rearLeftWheel.brakeTorque = torque; rearRightWheel.brakeTorque = torque;
-    }
+        normal = Vector3.zero;
+        surfacePoint = Vector3.zero;
+        int contacts = 0;
 
-    private void ApplyAntiRollBar()
-    {
-        ApplyAntiRoll(frontLeftWheel, frontRightWheel, frontAntiRoll);
-        ApplyAntiRoll(rearLeftWheel, rearRightWheel, rearAntiRoll);
-    }
+        for (int i = 0; i < probeOffsets.Length; i++)
+        {
+            Vector3 origin = body.position + body.rotation * (chassis.center + probeOffsets[i]) + Vector3.up * 0.4f;
 
-    private void ApplyAntiRoll(WheelCollider left, WheelCollider right, float force)
-    {
-        WheelHit hit;
-        float leftTravel = 1f; float rightTravel = 1f;
-        bool leftGrounded = left.GetGroundHit(out hit); if (leftGrounded) leftTravel = GetSuspensionTravel(left, hit);
-        bool rightGrounded = right.GetGroundHit(out hit); if (rightGrounded) rightTravel = GetSuspensionTravel(right, hit);
+            // Пускаем луч вниз
+            if (!Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 1.8f, groundLayer))
+                continue;
 
-        float antiRoll = (leftTravel - rightTravel) * force;
-        if (leftGrounded) rb.AddForceAtPosition(left.transform.up * -antiRoll, left.transform.position);
-        if (rightGrounded) rb.AddForceAtPosition(right.transform.up * antiRoll, right.transform.position);
-    }
+            groundPoints[i] = hit.point;
+            normal += hit.normal;
+            surfacePoint += hit.point;
+            contacts++;
+        }
 
-    private float GetSuspensionTravel(WheelCollider wheel, WheelHit hit)
-    {
-        Vector3 localHit = wheel.transform.InverseTransformPoint(hit.point);
-        float dist = wheel.suspensionDistance;
-        if (dist <= 0.001f) return 0f;
-        return Mathf.Clamp01((-localHit.y - wheel.radius) / dist);
+        if (contacts == 0) return false;
+
+        surfacePoint /= contacts;
+        if (contacts == 4)
+        {
+            // Идеальный расчет уклона по 4 точкам
+            Vector3 along = groundPoints[2] + groundPoints[3] - groundPoints[0] - groundPoints[1];
+            Vector3 across = groundPoints[1] + groundPoints[3] - groundPoints[0] - groundPoints[2];
+            normal = Vector3.Cross(along, across);
+        }
+        normal.Normalize();
+        return true;
     }
 }

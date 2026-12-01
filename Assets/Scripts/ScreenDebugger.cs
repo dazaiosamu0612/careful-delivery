@@ -2,21 +2,58 @@ using UnityEngine;
 
 public class ScreenDebugger : MonoBehaviour
 {
-    public CarInputManager inputManager;
-    public Rigidbody carRigidbody;
+    [Header("References")]
+    [SerializeField] private CarInputManager inputManager;
+    [SerializeField] private CarController carController;
+    [SerializeField] private MotionTelemetryHandler telemetryHandler;
 
-    void OnGUI()
+    [Header("GUI Settings")]
+    [SerializeField] private bool showDebug = true;
+    [SerializeField] private int fontSize = 20;
+    [SerializeField] private Color textColor = Color.green;
+
+    private GUIStyle _style;
+
+    private void Start()
     {
-        if (inputManager == null || carRigidbody == null) return;
+        if (inputManager == null) inputManager = FindAnyObjectByType<CarInputManager>();
+        if (carController == null) carController = FindAnyObjectByType<CarController>();
+        if (telemetryHandler == null) telemetryHandler = FindAnyObjectByType<MotionTelemetryHandler>();
+    }
 
-        GUIStyle style = new GUIStyle(GUI.skin.label);
-        style.fontSize = 20;
-        style.normal.textColor = Color.green;
+    private void OnGUI()
+    {
+        if (!showDebug) return;
 
-        float speedKmh = carRigidbody.linearVelocity.magnitude * 3.6f;
+        if (_style == null)
+        {
+            _style = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = fontSize,
+                richText = true
+            };
+            _style.normal.textColor = textColor;
+        }
 
-        string text = $"<b>СПИДОМЕТР: {speedKmh:F0} км/ч</b>\n\n" + inputManager.GetDebugText();
+        string speedText = carController != null ? $"{carController.GetComponent<Rigidbody>().linearVelocity.magnitude * 3.6f:F0} км/ч" : "N/A";
+        string inputText = inputManager != null ? inputManager.GetDebugText() : "Нет данных ввода";
 
-        GUI.Label(new Rect(20, 20, 600, 300), text, style);
+        string telemetryText = "Телеметрия не найдена";
+        if (telemetryHandler != null)
+        {
+            string sending = telemetryHandler.IsSending ? "<color=green>Да</color>" : "<color=red>Нет</color>";
+            telemetryText = $"Отправка 4DOF: {sending}\nДанные: {telemetryHandler.TelemetryData}";
+        }
+
+        string debugString =
+            $"<b>СПИДОМЕТР: {speedText}</b>\n\n" +
+            $"<b>УПРАВЛЕНИЕ:</b>\n" +
+            $"{inputText}\n\n" +
+            $"<b>ТЕЛЕМЕТРИЯ:</b>\n" +
+            $"{telemetryText}";
+
+        // Отрисовываем справа сверху, чтобы не перекрывать калибровщик WheelInput
+        GUI.Box(new Rect(Screen.width - 450, 20, 430, 350), GUIContent.none);
+        GUI.Label(new Rect(Screen.width - 440, 30, 410, 330), debugString, _style);
     }
 }

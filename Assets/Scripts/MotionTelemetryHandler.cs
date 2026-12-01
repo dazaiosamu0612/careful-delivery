@@ -5,135 +5,107 @@ using UnityEngine;
 public class MotionTelemetryHandler : MonoBehaviour
 {
     [Header("Telemetry Settings")]
-    [Tooltip("Чем больше значение, тем плавнее и мягче отклик платформы")]
-    [SerializeField] private float smoothing = 0.25f;
-
-    [Tooltip("Отсекает мелкий шум ускорений от колёс и физики")]
-    [SerializeField] private float accelDeadzone = 0.35f;
-
-    [Header("Axes Enable (для быстрой проверки на 4DOF)")]
-    [SerializeField] private bool enableSurge = true;
-    [SerializeField] private bool enableSway = true;
-    [SerializeField] private bool enableHeave = false;
-    [SerializeField] private bool enableYawRate = false;
-    [SerializeField] private bool enablePitchRoll = true;
-
-    [Header("Limits (ограничения для безопасности и плавности)")]
-    [SerializeField] private float maxAngle = 8f;
-    [SerializeField] private float maxAccel = 3f;
-    [SerializeField] private float maxYawRate = 25f;
+    [SerializeField] private float smoothing = 0.05f;
+    [SerializeField] private float impactHold = 0.12f;
 
     private Rigidbody body;
-    private MotionTelemetrySender sender;
-    private bool isSenderReady = false;
+    private readonly MotionTelemetrySender sender =
+        new MotionTelemetrySender();
 
     private Vector3 lastVelocity;
-    private Vector3 smoothAccel;
-    private float smoothYawRate;
-    private float smoothHeave;
+    private Vector3 acceleration;
+    private float yawRate;
+    private float heave;
+    private float holdTimer;
+
+    public bool IsSending
+    {
+        get { return sender.IsSending; }
+    }
+
+    public string TelemetryData
+    {
+        get { return sender.Data.ToString(); }
+    }
 
     private void OnEnable()
     {
         body = GetComponent<Rigidbody>();
         lastVelocity = body.linearVelocity;
-        smoothAccel = Vector3.zero;
-        smoothYawRate = 0f;
-        smoothHeave = 0f;
 
-        try
-        {
-            sender = new MotionTelemetrySender();
-            sender.Start();
-            isSenderReady = true;
-        }
-        catch
-        {
-            isSenderReady = false;
-        }
+        sender.Start();
+
+        Debug.Log("Телеметрия X-DOF запущена.");
     }
 
     private void OnDisable()
     {
-        if (isSenderReady && sender != null)
-        {
-            try { sender.Stop(); } catch { }
-        }
+        sender.Stop();
+
+        Debug.Log("Телеметрия X-DOF остановлена.");
     }
 
     private void FixedUpdate()
     {
-        if (!isSenderReady || body == null) return;
-
         float dt = Time.fixedDeltaTime;
-        if (dt <= 0.0001f) return;
 
-        float k = 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, smoothing));
+        if (dt <= 0f || body == null)
+            return;
 
-        // 1. Считаем локальное ускорение и сразу сглаживаем, чтобы не усиливать джиттер dt
+        float k = 1f - Mathf.Exp(-dt / Mathf.Max(0.001f, smoothing));
+
         Vector3 velocity = body.linearVelocity;
-        Vector3 worldAccel = (velocity - lastVelocity) / dt;
+
+        Vector3 rawAcceleration = transform.InverseTransformDirection(
+            (velocity - lastVelocity) / dt
+        );
+
         lastVelocity = velocity;
 
-        Vector3 localAccel = transform.InverseTransformDirection(worldAccel);
-        smoothAccel = Vector3.Lerp(smoothAccel, localAccel, k);
+        acceleration = Vector3.Lerp(
+            acceleration,
+            rawAcceleration,
+            k
+        );
 
-        float surge = 0f;
-        float sway = 0f;
-        if (enableSurge)
+        float vertical = Mathf.Clamp(rawAcceleration.y, -20f, 20f);
+
+        if (Mathf.Abs(vertical) >= Mathf.Abs(heave))
         {
-            float cleanSurge = ApplyDeadzone(smoothAccel.z, accelDeadzone);
-            surge = Mathf.Clamp(cleanSurge, -maxAccel, maxAccel);
+            heave = vertical;
+            holdTimer = impactHold;
+        }
+        else if (holdTimer > 0f)
+        {
+            holdTimer -= dt;
+        }
+        else
+        {
+            heave = Mathf.Lerp(heave, vertical, k);
         }
 
-        if (enableSway)
-        {
-            float cleanSway = ApplyDeadzone(smoothAccel.x, accelDeadzone);
-            sway = Mathf.Clamp(cleanSway, -maxAccel, maxAccel);
-        }
+        Vector3 angular = transform.InverseTransformDirection(
+            body.angularVelocity
+        );
 
-        // 2. Вертикаль (heave) по умолчанию выключена, чтобы не ловить шум подвески и гравитации
-        float heave = 0f;
-        if (enableHeave)
-        {
-            float cleanVertical = ApplyDeadzone(smoothAccel.y, accelDeadzone * 1.5f);
-            smoothHeave = Mathf.Lerp(smoothHeave, cleanVertical, k);
-            heave = Mathf.Clamp(smoothHeave, -maxAccel, maxAccel);
-        }
+        yawRate = Mathf.Lerp(
+            yawRate,
+            angular.y * Mathf.Rad2Deg,
+            k
+        );
 
-        // 3. Скорость рыскания (yawRate)
-        float yawRate = 0f;
-        if (enableYawRate)
-        {
-            Vector3 angular = transform.InverseTransformDirection(body.angularVelocity);
-            float rawYawDeg = angular.y * Mathf.Rad2Deg;
-            float cleanYaw = Mathf.Abs(rawYawDeg) < 1.5f ? 0f : rawYawDeg;
-            smoothYawRate = Mathf.Lerp(smoothYawRate, cleanYaw, k);
-            yawRate = Mathf.Clamp(smoothYawRate, -maxYawRate, maxYawRate);
-        }
+        Vector3 euler = transform.eulerAngles;
 
-        // 4. Углы наклона кузова
-        float pitch = 0f;
-        float roll = 0f;
-        if (enablePitchRoll)
-        {
-            Vector3 euler = transform.eulerAngles;
-            pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.x), -maxAngle, maxAngle);
-            roll = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.z), -maxAngle, maxAngle);
-        }
+        float pitch = Mathf.DeltaAngle(0f, euler.x);
+        float roll = Mathf.DeltaAngle(0f, euler.z);
 
-        try
-        {
-            sender.Data.Set(pitch, roll, yawRate, surge, sway, heave);
-        }
-        catch
-        {
-            isSenderReady = false;
-        }
-    }
-
-    private float ApplyDeadzone(float value, float deadzone)
-    {
-        if (Mathf.Abs(value) <= deadzone) return 0f;
-        return value - Mathf.Sign(value) * deadzone;
+        sender.Data.Set(
+            pitch,
+            roll,
+            yawRate,
+            acceleration.z,
+            acceleration.x,
+            heave
+        );
     }
 }

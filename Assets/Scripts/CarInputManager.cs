@@ -7,48 +7,58 @@ public class CarInputManager : MonoBehaviour
     public float Brake { get; private set; }
     public float Reverse { get; private set; }
 
-    public string SelectedDeviceName { get; private set; } = "Не подключено";
+    public bool MozaConnected { get; private set; }
+    public bool IsCalibrated { get; private set; }
+    public string ActiveDevice { get; private set; }
+
+    private WheelInput wheelInput;
+
+    private void Start()
+    {
+        // Ищем скрипт WheelInput на этом же объекте
+        wheelInput = GetComponent<WheelInput>();
+    }
 
     private void Update()
     {
-        // Проверяем, подключен ли MOZA
-        if (MOZA.MozaWheelInput.IsConnected)
+        if (wheelInput != null && wheelInput.IsReady)
         {
-            SelectedDeviceName = "MOZA";
+            // === РЕЖИМ MOZA (Через SDL) ===
+            MozaConnected = true;
+            IsCalibrated = true;
+            ActiveDevice = "MOZA (SDL)";
 
-            // Считываем данные с MOZA
-            Steering = Mathf.Clamp(MOZA.MozaWheelInput.Steering, -1f, 1f);
-            Throttle = Mathf.Clamp01(MOZA.MozaWheelInput.Throttle);
-            Brake = Mathf.Clamp01(MOZA.MozaWheelInput.Brake);
+            wheelInput.Read(out float turn, out float gas, out float brake);
 
-            // Если у тебя сцепление используется как задний ход, оставляем так.
-            // Если задний ход включается кнопкой на руле, нужно будет поменять на неё.
-            Reverse = Mathf.Clamp01(MOZA.MozaWheelInput.Clutch);
+            Steering = turn;
+            Throttle = gas;
+            Brake = brake;
+
+            // У нас педаль тормоза отвечает за задний ход
+            Reverse = brake;
         }
         else
         {
-            SelectedDeviceName = "Клавиатура";
-            ReadKeyboard();
+            // === РЕЖИМ КЛАВИАТУРЫ (Если руль не настроен) ===
+            MozaConnected = false;
+            IsCalibrated = true;
+            ActiveDevice = "Клавиатура (WASD)";
+
+            Steering = 0f;
+            if (Input.GetKey(KeyCode.A)) Steering -= 1f;
+            if (Input.GetKey(KeyCode.D)) Steering += 1f;
+
+            Throttle = Input.GetKey(KeyCode.W) ? 1f : 0f;
+
+            bool sPressed = Input.GetKey(KeyCode.S);
+            Brake = sPressed ? 1f : 0f;
+            Reverse = sPressed ? 1f : 0f;
         }
-    }
-
-    private void ReadKeyboard()
-    {
-        Steering = 0f;
-        if (Input.GetKey(KeyCode.A)) Steering -= 1f;
-        if (Input.GetKey(KeyCode.D)) Steering += 1f;
-
-        Throttle = Input.GetKey(KeyCode.W) ? 1f : 0f;
-
-        // S работает и как тормоз, и как задний ход
-        bool sPressed = Input.GetKey(KeyCode.S);
-        Brake = sPressed ? 1f : 0f;
-        Reverse = sPressed ? 1f : 0f;
     }
 
     public string GetDebugText()
     {
-        return $"УСТРОЙСТВО: {SelectedDeviceName}\n" +
+        return $"Устройство: {ActiveDevice}\n" +
                $"Руль: {Steering:F2}\nГаз: {Throttle:F2}\nТормоз: {Brake:F2}";
     }
 }
