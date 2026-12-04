@@ -4,14 +4,14 @@ using UnityEngine;
 public class CarController : MonoBehaviour
 {
     [Header("Настройки скорости")]
-    private const float TopSpeed = 70f / 3.6f; // Максимальная скорость (~70 км/ч)
-    private const float ReverseSpeed = 15f / 3.6f; // Скорость заднего хода
-    private const float AccelerationTime = 4f; // Время разгона до 100 км/ч
-    private const float ReverseAccelerationTime = 1.75f;
+    [SerializeField] private float topSpeedKmh = 70f;
+    [SerializeField] private float reverseSpeedKmh = 15f;
+    [SerializeField] private float accelerationTime = 4f;
+    [SerializeField] private float reverseAccelerationTime = 1.75f;
 
     [Header("Поверхности дороги")]
-    [Tooltip("Выбери слой (Layer), на котором лежит земля/дорога")]
-    [SerializeField] private LayerMask groundLayer;
+    [Tooltip("Если оставить пустым (Nothing), луч будет проверять любые коллайдеры")]
+    [SerializeField] private LayerMask groundLayer = ~0;
 
     private Rigidbody body;
     private BoxCollider chassis;
@@ -19,7 +19,8 @@ public class CarController : MonoBehaviour
 
     private Vector3 smoothedNormal;
     private Vector3[] probeOffsets;
-    private Vector3[] groundPoints = new Vector3[4];
+    private readonly Vector3[] groundPoints = new Vector3[4];
+    private bool loggedNoGround;
 
     private void Awake()
     {
@@ -27,11 +28,9 @@ public class CarController : MonoBehaviour
         body = GetComponent<Rigidbody>();
         chassis = GetComponent<BoxCollider>();
 
-        // Блокируем физическое вращение (машина будет поворачиваться скриптом)
         body.constraints = RigidbodyConstraints.FreezeRotation;
         smoothedNormal = body.rotation * Vector3.up;
 
-        // Настраиваем 4 точки (луча) для проверки пола под колесами
         float side = chassis.size.x * 0.35f;
         float end = chassis.size.z * 0.35f;
         probeOffsets = new Vector3[]
@@ -45,7 +44,8 @@ public class CarController : MonoBehaviour
 
     private void FixedUpdate()
     {
-        // Получаем данные из нашего CarInputManager (WheelInput или Клавиатура)
+        if (input == null || body == null) return;
+
         float steering = input.Steering;
         float gas = input.Throttle;
         float brake = input.Brake;
@@ -55,15 +55,22 @@ public class CarController : MonoBehaviour
 
     private void Drive(float pedal, float brake, float steering, float step)
     {
-        // Проверяем, есть ли под машиной земля
         if (!ReadGround(out Vector3 normal, out Vector3 surfacePoint))
         {
-            return; // Если улетели с карты - ничего не делаем
+            if (!loggedNoGround)
+            {
+                loggedNoGround = true;
+                Debug.LogWarning("[CarController] Земля под машиной не найдена (ReadGround == false). Проверь groundLayer и коллайдер дороги.");
+            }
+            return;
         }
+        loggedNoGround = false;
+
+        float topSpeed = topSpeedKmh / 3.6f;
+        float reverseSpeed = reverseSpeedKmh / 3.6f;
 
         smoothedNormal = Vector3.Lerp(smoothedNormal, normal, step * 8f).normalized;
 
-        // Векторы направления машины
         Vector3 forward = Vector3.ProjectOnPlane(body.rotation * Vector3.forward, normal).normalized;
         Vector3 right = Vector3.Cross(normal, forward);
         Vector3 velocity = body.linearVelocity;
@@ -74,53 +81,42 @@ public class CarController : MonoBehaviour
         float targetSpeed = 0f;
         float acceleration = 2f;
 
-        // --- ЛОГИКА ДВИЖЕНИЯ И ЗАДНЕГО ХОДА ---
         if (brake > 0.05f)
         {
-            // Если нажимаем тормоз на месте (или едем очень медленно) — включается задний ход
-            if (speed <= 0.05f && pedal == 0f)
+            if (speed <= 0.05f && pedal <= 0.05f)
             {
-                targetSpeed = -Mathf.Min(ReverseSpeed, TopSpeed);
-                acceleration = brake * ReverseSpeed / ReverseAccelerationTime;
+                targetSpeed = -Mathf.Min(reverseSpeed, topSpeed);
+                acceleration = brake * reverseSpeed / Mathf.Max(0.1f, reverseAccelerationTime);
             }
             else
             {
-                // Иначе просто тормозим
                 acceleration = 12f * brake;
             }
         }
         else if (pedal > 0.05f)
         {
-            targetSpeed = TopSpeed;
-            acceleration = pedal * TopSpeed / AccelerationTime;
+            targetSpeed = topSpeed;
+            acceleration = pedal * topSpeed / Mathf.Max(0.1f, accelerationTime);
         }
 
-        // Защита от резкого реверса, если машина катится вперед, а мы жмем назад
         if (targetSpeed != 0f && speed * Mathf.Sign(targetSpeed) < -0.15f)
         {
             targetSpeed = 0f;
             acceleration = 10f;
         }
 
-        // --- СЦЕПЛЕНИЕ И ПОВОРОТЫ ---
-        // Чем выше скорость, тем хуже сцепление (машину чуть-чуть сносит)
-        float drift = Mathf.InverseLerp(40f / 3.6f, TopSpeed, speed) * Mathf.Abs(steering);
+        float drift = Mathf.InverseLerp(40f / 3.6f, topSpeed, speed) * Mathf.Abs(steering);
         float grip = Mathf.Lerp(14f, 9f, drift);
 
-        // Высчитываем новую скорость
         float nextSpeed = Mathf.MoveTowards(speed, targetSpeed, acceleration * step);
         float nextSideSpeed = Mathf.MoveTowards(sideSpeed, 0f, grip * step);
 
-        Vector3 roadVelocity = Vector3.ClampMagnitude(forward * nextSpeed + right * nextSideSpeed, TopSpeed);
-
-        // Прижимаем машину к дороге (чтобы не скакала на кочках)
+        Vector3 roadVelocity = Vector3.ClampMagnitude(forward * nextSpeed + right * nextSideSpeed, topSpeed);
         float heightSpeed = FollowRoadHeight(normal, surfacePoint, step);
 
-        // Применяем скорость к Rigidbody
         body.linearVelocity = roadVelocity + normal * heightSpeed;
 
-        // Поворот руля
-        float turnRate = Mathf.Lerp(105f, 55f, Mathf.Abs(speed) / TopSpeed);
+        float turnRate = Mathf.Lerp(105f, 55f, Mathf.Abs(speed) / Mathf.Max(0.1f, topSpeed));
         float steeringStrength = Mathf.InverseLerp(0.15f, 1.5f, Mathf.Abs(speed));
         float direction = Mathf.Sign(speed);
 
@@ -130,7 +126,6 @@ public class CarController : MonoBehaviour
             direction = Mathf.Sign(targetSpeed);
         }
 
-        // Применяем поворот к Rigidbody (MoveRotation)
         forward = Quaternion.AngleAxis(steering * turnRate * steeringStrength * direction * step, normal) * forward;
         body.MoveRotation(Quaternion.LookRotation(
             Vector3.ProjectOnPlane(forward, smoothedNormal), smoothedNormal));
@@ -138,7 +133,6 @@ public class CarController : MonoBehaviour
 
     private float FollowRoadHeight(Vector3 normal, Vector3 surfacePoint, float step)
     {
-        // Удерживает центр машины на нужной высоте от земли
         Vector3 center = body.position + body.rotation * chassis.center;
         float height = Vector3.Dot(center - surfacePoint, normal);
         float targetHeight = chassis.size.y / 2f + 0.035f;
@@ -153,13 +147,13 @@ public class CarController : MonoBehaviour
         normal = Vector3.zero;
         surfacePoint = Vector3.zero;
         int contacts = 0;
+        int mask = groundLayer.value == 0 ? ~0 : groundLayer.value;
 
         for (int i = 0; i < probeOffsets.Length; i++)
         {
-            Vector3 origin = body.position + body.rotation * (chassis.center + probeOffsets[i]) + Vector3.up * 0.4f;
+            Vector3 origin = body.position + body.rotation * (chassis.center + probeOffsets[i]) + Vector3.up * 0.5f;
 
-            // Пускаем луч вниз
-            if (!Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 1.8f, groundLayer))
+            if (!Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 2.5f, mask))
                 continue;
 
             groundPoints[i] = hit.point;
@@ -173,7 +167,6 @@ public class CarController : MonoBehaviour
         surfacePoint /= contacts;
         if (contacts == 4)
         {
-            // Идеальный расчет уклона по 4 точкам
             Vector3 along = groundPoints[2] + groundPoints[3] - groundPoints[0] - groundPoints[1];
             Vector3 across = groundPoints[1] + groundPoints[3] - groundPoints[0] - groundPoints[2];
             normal = Vector3.Cross(along, across);
