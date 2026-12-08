@@ -87,6 +87,11 @@ public class CargoSeatPhysics : MonoBehaviour
             initialLocalRot = transform.rotation;
         }
 
+        if (seatMeshCollider != null && !seatMeshCollider.enabled)
+        {
+            Debug.LogWarning("[CargoSeatPhysics] seatMeshCollider выключен (Enabled = off): Raycast по нему не попадает, и коробка не опирается на сиденье. Включи компонент Mesh Collider на сиденье.", this);
+        }
+
         AutoFixBackrestNormal();
 
         if (transform.parent != null)
@@ -221,7 +226,12 @@ public class CargoSeatPhysics : MonoBehaviour
             float boxRadiusAlongNormal = GetBoxHalfExtentAlongAxis(boxRot, planeNormal);
             float minAllowedDist = backHalfThickness + boxRadiusAlongNormal + surfaceClearance + backrestExtraOffset;
 
-            float signedDist = Vector3.Dot(pos - backCenter, planeNormal);
+            // Считаем от реального центра коллайдера коробки (он смещён от pivot), а не от pivot:
+            // полуразмеры выше посчитаны именно вокруг центра коллайдера.
+            Vector3 boxCenterWorld = cargoBox != null
+                ? pos + boxRot * Vector3.Scale(cargoBox.center, transform.lossyScale)
+                : pos;
+            float signedDist = Vector3.Dot(boxCenterWorld - backCenter, planeNormal);
             if (signedDist < minAllowedDist)
             {
                 pos += planeNormal * (minAllowedDist - signedDist);
