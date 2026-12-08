@@ -47,6 +47,11 @@ public class CargoSeatPhysics : MonoBehaviour
     private Vector3 prevCarVelocity;
     private bool hasPrevVelocity;
 
+    // Поза машины на прошлом физическом шаге: нужна, чтобы предсказать,
+    // где машина окажется к моменту применения MovePosition коробки.
+    private Vector3 prevCarPos;
+    private Quaternion prevCarRot;
+
     private void Awake()
     {
         cargoRb = GetComponent<Rigidbody>();
@@ -82,9 +87,36 @@ public class CargoSeatPhysics : MonoBehaviour
             initialLocalRot = transform.rotation;
         }
 
+        AutoFixBackrestNormal();
+
         if (transform.parent != null)
         {
             transform.SetParent(null, true);
+        }
+    }
+
+    // Если нормаль спинки в инспекторе смотрит «в спинку», а не «в сидушку»,
+    // коробка проходит сквозь неё. Определяем сторону по начальному положению коробки.
+    private void AutoFixBackrestNormal()
+    {
+        if (backrestCollider == null)
+        {
+            return;
+        }
+
+        Vector3 backCenter = backrestCollider.transform.TransformPoint(backrestCollider.center);
+        Vector3 planeNormal = backrestCollider.transform.TransformDirection(backrestLocalNormal).normalized;
+        Vector3 toBox = transform.position - backCenter;
+        float dot = Vector3.Dot(planeNormal, toBox);
+
+        if (dot < 0f)
+        {
+            backrestLocalNormal = -backrestLocalNormal;
+            Debug.LogWarning("[CargoSeatPhysics] Нормаль спинки смотрела в спинку, а не в сторону коробки. Развернул автоматически.", this);
+        }
+        else if (toBox.sqrMagnitude > 0.0001f && Mathf.Abs(dot) / toBox.magnitude < 0.5f)
+        {
+            Debug.LogWarning("[CargoSeatPhysics] Нормаль спинки почти перпендикулярна направлению на коробку. Проверь backrestLocalNormal.", this);
         }
     }
 
@@ -101,6 +133,8 @@ public class CargoSeatPhysics : MonoBehaviour
         if (!hasPrevVelocity)
         {
             prevCarVelocity = carVel;
+            prevCarPos = carRigidbody.position;
+            prevCarRot = carRigidbody.rotation;
             hasPrevVelocity = true;
             return;
         }
@@ -137,10 +171,23 @@ public class CargoSeatPhysics : MonoBehaviour
         localOffset = referenceFrame.InverseTransformPoint(finalWorldPos) - initialLocalPos;
         localOffset = ClampOffsetToBounds(localOffset);
 
-        cargoRb.MovePosition(finalWorldPos);
+        // Кинематическое тело применяет MovePosition на СЛЕДУЮЩЕМ физическом шаге, а машина к тому
+        // времени уже уедет вперёд. Без компенсации коробка отстаёт на speed * dt (на 10 м/с это 20 см)
+        // и «вдавливается» в спинку. Поэтому сдвигаем результат на то движение, которое машина
+        // сделает за этот шаг (экстраполяция по её последнему шагу позиции и поворота).
+        Vector3 carPos = carRigidbody.position;
+        Quaternion carRot = carRigidbody.rotation;
+        Vector3 carStep = carPos - prevCarPos;
+        Quaternion carRotStep = carRot * Quaternion.Inverse(prevCarRot);
+        prevCarPos = carPos;
+        prevCarRot = carRot;
+
+        Vector3 predictedWorldPos = carPos + carStep + carRotStep * (finalWorldPos - carPos);
+
+        cargoRb.MovePosition(predictedWorldPos);
 
         Quaternion slopeDelta = Quaternion.FromToRotation(referenceFrame.up, surfaceNormal);
-        Quaternion targetRot = slopeDelta * baseRot;
+        Quaternion targetRot = carRotStep * slopeDelta * baseRot;
         cargoRb.MoveRotation(Quaternion.Slerp(cargoRb.rotation, targetRot, Mathf.Clamp01(alignToNormalSpeed * dt)));
 
         UpdateIntegrity(carAccelWorld.magnitude, dt);
