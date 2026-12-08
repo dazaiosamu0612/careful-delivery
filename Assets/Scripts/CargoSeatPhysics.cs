@@ -8,25 +8,58 @@ public class CargoSeatPhysics : MonoBehaviour
     [SerializeField] private Rigidbody carRigidbody;
     [SerializeField] private MeshCollider seatMeshCollider;
     [SerializeField] private BoxCollider backrestCollider;
-    [SerializeField] private BoxCollider frontStopCollider;
+    [SerializeField] private BoxCollider leftBolsterCollider;
+    [SerializeField] private BoxCollider rightBolsterCollider;
 
-    [Header("Backrest Plane Stop")]
-    [Tooltip("Куда смотрит передняя грань спинки (в сторону сидушки), в локальных координатах backrestCollider")]
+    [Header("Backrest & Bolster Planes")]
+    [Tooltip("Куда смотрит упорная грань спинки (в сторону сидушки), в локальных координатах backrestCollider")]
     [SerializeField] private Vector3 backrestLocalNormal = Vector3.forward;
-    [Tooltip("Дополнительный отступ от плоскости спинки в метрах")]
     [SerializeField] private float backrestExtraOffset = 0.02f;
 
+    [Tooltip("Направление нормали левого бокового выступа (в сторону коробки), в локальных координатах leftBolsterCollider")]
+    [SerializeField] private Vector3 leftBolsterLocalNormal = Vector3.right;
+    [SerializeField] private float leftBolsterExtraOffset = 0.01f;
+
+    [Tooltip("Направление нормали правого бокового выступа (в сторону коробки), в локальных координатах rightBolsterCollider")]
+    [SerializeField] private Vector3 rightBolsterLocalNormal = Vector3.left;
+    [SerializeField] private float rightBolsterExtraOffset = 0.01f;
+
+    [Tooltip("Куда смотрит упорная грань переднего ограничителя (в сторону сидушки), в локальных координатах frontStopCollider")]
+    [SerializeField] private Vector3 frontLocalNormal = -Vector3.forward;
+    [SerializeField] private float frontExtraOffset = 0.01f;
+
     [Header("Seat Local Offset Bounds (from Start)")]
-    [SerializeField] private Vector3 minLocalOffset = new Vector3(-0.15f, -0.03f, -0.15f);
-    [SerializeField] private Vector3 maxLocalOffset = new Vector3(0.15f, 0.05f, 0.15f);
+    [SerializeField] private Vector3 minLocalOffset = new Vector3(-0.14f, -0.02f, -0.14f);
+    [SerializeField] private Vector3 maxLocalOffset = new Vector3(0.14f, 0.0f, 0.12f);
     [SerializeField] private float surfaceClearance = 0.01f;
-    [SerializeField] private float alignToNormalSpeed = 12f;
+    [SerializeField] private float alignToNormalSpeed = 16f;
+
+    [Header("Speed-Based Activity")]
+    [Tooltip("Скорость (м/с), при которой действует минимальная активность (~5.5 м/с = 20 км/ч)")]
+    [SerializeField] private float minActivitySpeed = 5.5f;
+    [Tooltip("Скорость (м/с), при которой активность достигает максимума (~28 м/с = 100 км/ч)")]
+    [SerializeField] private float maxActivitySpeed = 28f;
+    [Tooltip("Множитель активности на низкой скорости")]
+    [SerializeField, Range(0.05f, 1f)] private float minSpeedFactor = 0.25f;
+    [Tooltip("Множитель активности на высокой скорости")]
+    [SerializeField, Range(0.1f, 2f)] private float maxSpeedFactor = 1.0f;
 
     [Header("Realistic Sliding Physics")]
     [SerializeField] private float slideAccelScale = 0.16f;
-    [SerializeField] private float slideDrag = 7.5f;
-    [SerializeField] private float boundaryBounce = 0.0f;
-    [SerializeField] private float tiltFromAccel = 6f;
+    [SerializeField] private float slideDrag = 8.0f;
+    [SerializeField] private float lateralAccelSmoothSpeed = 14f;
+
+    [Tooltip("Макс. наклон по X при поворотах (градусы)")]
+    [SerializeField] private float maxTurnRollX = 7.5f;
+    [SerializeField] private float turnRollScale = 8f;
+    [SerializeField] private float minYawRateForRoll = 0.08f;
+    [SerializeField] private float rollSmoothSpeed = 10f;
+
+    [Tooltip("Макс. наклон по Z при разгоне/торможении (градусы)")]
+    [SerializeField] private float maxStraightTiltZ = 2f;
+    [SerializeField] private float tiltFromAccel = 0.6f;
+    [SerializeField] private float minLongitudinalAccelForTilt = 1.5f;
+    [SerializeField] private float pitchSmoothSpeed = 10f;
 
     [Header("Integrity")]
     [SerializeField, Range(0f, 100f)] private float integrity = 100f;
@@ -46,11 +79,9 @@ public class CargoSeatPhysics : MonoBehaviour
     private Vector3 localSlideVelocity;
     private Vector3 prevCarVelocity;
     private bool hasPrevVelocity;
-
-    // Поза машины на прошлом физическом шаге: нужна, чтобы предсказать,
-    // где машина окажется к моменту применения MovePosition коробки.
-    private Vector3 prevCarPos;
-    private Quaternion prevCarRot;
+    private float smoothedLateralAccelX;
+    private float currentRollX;
+    private float currentTiltZ;
 
     private void Awake()
     {
@@ -64,15 +95,9 @@ public class CargoSeatPhysics : MonoBehaviour
             cargoBox.isTrigger = true;
         }
 
-        if (backrestCollider != null)
-        {
-            backrestCollider.isTrigger = true;
-        }
-
-        if (frontStopCollider != null)
-        {
-            frontStopCollider.isTrigger = true;
-        }
+        ConfigureTrigger(backrestCollider);
+        ConfigureTrigger(leftBolsterCollider);
+        ConfigureTrigger(rightBolsterCollider);
 
         referenceFrame = carRigidbody != null ? carRigidbody.transform : transform.parent;
 
@@ -87,12 +112,9 @@ public class CargoSeatPhysics : MonoBehaviour
             initialLocalRot = transform.rotation;
         }
 
-        if (seatMeshCollider != null && !seatMeshCollider.enabled)
-        {
-            Debug.LogWarning("[CargoSeatPhysics] seatMeshCollider выключен (Enabled = off): Raycast по нему не попадает, и коробка не опирается на сиденье. Включи компонент Mesh Collider на сиденье.", this);
-        }
-
-        AutoFixBackrestNormal();
+        AutoFixPlaneNormal(backrestCollider, ref backrestLocalNormal);
+        AutoFixPlaneNormal(leftBolsterCollider, ref leftBolsterLocalNormal);
+        AutoFixPlaneNormal(rightBolsterCollider, ref rightBolsterLocalNormal);
 
         if (transform.parent != null)
         {
@@ -100,29 +122,37 @@ public class CargoSeatPhysics : MonoBehaviour
         }
     }
 
-    // Если нормаль спинки в инспекторе смотрит «в спинку», а не «в сидушку»,
-    // коробка проходит сквозь неё. Определяем сторону по начальному положению коробки.
-    private void AutoFixBackrestNormal()
+    private void ConfigureTrigger(BoxCollider col)
     {
-        if (backrestCollider == null)
+        if (col != null)
+        {
+            col.isTrigger = true;
+        }
+    }
+
+    private void AutoFixPlaneNormal(BoxCollider col, ref Vector3 localNormal)
+    {
+        if (col == null)
         {
             return;
         }
 
-        Vector3 backCenter = backrestCollider.transform.TransformPoint(backrestCollider.center);
-        Vector3 planeNormal = backrestCollider.transform.TransformDirection(backrestLocalNormal).normalized;
-        Vector3 toBox = transform.position - backCenter;
-        float dot = Vector3.Dot(planeNormal, toBox);
+        Vector3 center = col.transform.TransformPoint(col.center);
+        Vector3 normal = col.transform.TransformDirection(localNormal).normalized;
+        Vector3 toBox = transform.position - center;
+        float dot = Vector3.Dot(normal, toBox);
 
         if (dot < 0f)
         {
-            backrestLocalNormal = -backrestLocalNormal;
-            Debug.LogWarning("[CargoSeatPhysics] Нормаль спинки смотрела в спинку, а не в сторону коробки. Развернул автоматически.", this);
+            localNormal = -localNormal;
         }
-        else if (toBox.sqrMagnitude > 0.0001f && Mathf.Abs(dot) / toBox.magnitude < 0.5f)
-        {
-            Debug.LogWarning("[CargoSeatPhysics] Нормаль спинки почти перпендикулярна направлению на коробку. Проверь backrestLocalNormal.", this);
-        }
+    }
+
+    private float GetSpeedActivityFactor(float speedMs)
+    {
+        float denom = Mathf.Max(maxActivitySpeed - minActivitySpeed, 0.01f);
+        float t = Mathf.Clamp01((speedMs - minActivitySpeed) / denom);
+        return Mathf.Lerp(minSpeedFactor, maxSpeedFactor, t);
     }
 
     private void FixedUpdate()
@@ -138,8 +168,6 @@ public class CargoSeatPhysics : MonoBehaviour
         if (!hasPrevVelocity)
         {
             prevCarVelocity = carVel;
-            prevCarPos = carRigidbody.position;
-            prevCarRot = carRigidbody.rotation;
             hasPrevVelocity = true;
             return;
         }
@@ -147,52 +175,59 @@ public class CargoSeatPhysics : MonoBehaviour
         Vector3 carAccelWorld = (carVel - prevCarVelocity) / Mathf.Max(dt, 0.0001f);
         prevCarVelocity = carVel;
 
+        float speedFactor = GetSpeedActivityFactor(carVel.magnitude);
         Vector3 localAccel = referenceFrame.InverseTransformDirection(carAccelWorld);
 
+        smoothedLateralAccelX = Mathf.Lerp(
+            smoothedLateralAccelX,
+            localAccel.x,
+            Mathf.Clamp01(lateralAccelSmoothSpeed * dt)
+        );
+
         Vector3 drivingForceLocal = new Vector3(
-            -localAccel.x * slideAccelScale,
+            -smoothedLateralAccelX * slideAccelScale * speedFactor,
             0f,
-            -localAccel.z * slideAccelScale
+            -localAccel.z * slideAccelScale * speedFactor
         );
 
         localSlideVelocity += drivingForceLocal * dt;
         localSlideVelocity = Vector3.Lerp(localSlideVelocity, Vector3.zero, Mathf.Clamp01(slideDrag * dt));
 
         localOffset += localSlideVelocity * dt;
+        localOffset.y = Mathf.Lerp(localOffset.y, 0f, Mathf.Clamp01(14f * dt));
         localOffset = ClampOffsetToBounds(localOffset);
 
-        Quaternion inertiaTilt = Quaternion.Euler(
-            Mathf.Clamp(localAccel.z * tiltFromAccel, -10f, 10f),
-            0f,
-            Mathf.Clamp(-localAccel.x * tiltFromAccel, -10f, 10f)
-        );
+        Vector3 localAngularVel = referenceFrame.InverseTransformDirection(carRigidbody.angularVelocity);
+        float yawRate = localAngularVel.y;
+        float targetRollX = Mathf.Abs(yawRate) > minYawRateForRoll
+            ? Mathf.Clamp(-yawRate * turnRollScale * speedFactor, -maxTurnRollX, maxTurnRollX)
+            : 0f;
+        currentRollX = Mathf.Lerp(currentRollX, targetRollX, Mathf.Clamp01(rollSmoothSpeed * dt));
+
+        float targetTiltZ = Mathf.Abs(localAccel.z) > minLongitudinalAccelForTilt
+            ? Mathf.Clamp(localAccel.z * tiltFromAccel * speedFactor, -maxStraightTiltZ, maxStraightTiltZ)
+            : 0f;
+        currentTiltZ = Mathf.Lerp(currentTiltZ, targetTiltZ, Mathf.Clamp01(pitchSmoothSpeed * dt));
+
+        Quaternion inertiaTilt = Quaternion.Euler(currentRollX, 0f, currentTiltZ);
         Quaternion baseRot = referenceFrame.rotation * initialLocalRot * inertiaTilt;
 
         Vector3 desiredWorldPos = referenceFrame.TransformPoint(initialLocalPos + localOffset);
         Vector3 surfaceNormal;
-        Vector3 finalWorldPos = ResolveCollisions(desiredWorldPos, baseRot, out surfaceNormal);
+        Vector3 resolvedPos = ResolveCollisions(desiredWorldPos, baseRot, out surfaceNormal);
 
-        // Обновляем localOffset по факту после упоров, но не даём уйти за заднюю границу
-        localOffset = referenceFrame.InverseTransformPoint(finalWorldPos) - initialLocalPos;
-        localOffset = ClampOffsetToBounds(localOffset);
+        // Обновляем локальное смещение один раз после упоров
+        localOffset = ClampOffsetToBounds(referenceFrame.InverseTransformPoint(resolvedPos) - initialLocalPos);
+        Vector3 finalBasePos = referenceFrame.TransformPoint(initialLocalPos + localOffset);
+        finalBasePos.y = resolvedPos.y;
 
-        // Кинематическое тело применяет MovePosition на СЛЕДУЮЩЕМ физическом шаге, а машина к тому
-        // времени уже уедет вперёд. Без компенсации коробка отстаёт на speed * dt (на 10 м/с это 20 см)
-        // и «вдавливается» в спинку. Поэтому сдвигаем результат на то движение, которое машина
-        // сделает за этот шаг (экстраполяция по её последнему шагу позиции и поворота).
-        Vector3 carPos = carRigidbody.position;
-        Quaternion carRot = carRigidbody.rotation;
-        Vector3 carStep = carPos - prevCarPos;
-        Quaternion carRotStep = carRot * Quaternion.Inverse(prevCarRot);
-        prevCarPos = carPos;
-        prevCarRot = carRot;
-
-        Vector3 predictedWorldPos = carPos + carStep + carRotStep * (finalWorldPos - carPos);
-
-        cargoRb.MovePosition(predictedWorldPos);
+        Vector3 horizontalCarStep = Vector3.ProjectOnPlane(carVel * dt, referenceFrame.up);
+        Vector3 finalWorldPos = finalBasePos + horizontalCarStep;
 
         Quaternion slopeDelta = Quaternion.FromToRotation(referenceFrame.up, surfaceNormal);
-        Quaternion targetRot = carRotStep * slopeDelta * baseRot;
+        Quaternion targetRot = slopeDelta * baseRot;
+
+        cargoRb.MovePosition(finalWorldPos);
         cargoRb.MoveRotation(Quaternion.Slerp(cargoRb.rotation, targetRot, Mathf.Clamp01(alignToNormalSpeed * dt)));
 
         UpdateIntegrity(carAccelWorld.magnitude, dt);
@@ -206,80 +241,73 @@ public class CargoSeatPhysics : MonoBehaviour
         return offset;
     }
 
+    private Vector3 PushOutByColliderPlane(
+        Vector3 pos,
+        Quaternion boxRot,
+        BoxCollider col,
+        Vector3 localNormalDir,
+        float extraOffset)
+    {
+        if (col == null)
+        {
+            return pos;
+        }
+
+        Vector3 colCenter = col.transform.TransformPoint(col.center);
+        Vector3 planeNormal = col.transform.TransformDirection(localNormalDir).normalized;
+        if (planeNormal.sqrMagnitude < 0.0001f)
+        {
+            planeNormal = col.transform.forward;
+        }
+
+        Vector3 pushAxis = Vector3.ProjectOnPlane(planeNormal, referenceFrame.up);
+        if (pushAxis.sqrMagnitude < 0.0001f)
+        {
+            return pos;
+        }
+        pushAxis.Normalize();
+
+        float colHalfThickness = GetColliderHalfExtentAlongAxis(col, pushAxis);
+        float boxRadiusAlongNormal = GetBoxHalfExtentAlongAxis(boxRot, pushAxis);
+        float minAllowedDist = colHalfThickness + boxRadiusAlongNormal + surfaceClearance + extraOffset;
+
+        Vector3 boxCenterWorld = cargoBox != null
+            ? pos + boxRot * Vector3.Scale(cargoBox.center, transform.lossyScale)
+            : pos;
+
+        float signedDist = Vector3.Dot(boxCenterWorld - colCenter, pushAxis);
+        if (signedDist < minAllowedDist)
+        {
+            pos += pushAxis * (minAllowedDist - signedDist);
+
+            Vector3 localNormal = referenceFrame.InverseTransformDirection(pushAxis).normalized;
+            float intoObstacle = Vector3.Dot(localSlideVelocity, -localNormal);
+            if (intoObstacle > 0f)
+            {
+                localSlideVelocity += localNormal * intoObstacle;
+            }
+        }
+
+        return pos;
+    }
+
     private Vector3 ResolveCollisions(Vector3 worldPos, Quaternion boxRot, out Vector3 normal)
     {
         normal = referenceFrame.up;
         Vector3 pos = worldPos;
 
-        // 1. Жёсткий упор в плоскость спинки по backrestCollider
-        if (backrestCollider != null)
-        {
-            Vector3 backCenter = backrestCollider.transform.TransformPoint(backrestCollider.center);
-            Vector3 planeNormal = backrestCollider.transform.TransformDirection(backrestLocalNormal).normalized;
-            if (planeNormal.sqrMagnitude < 0.0001f)
-            {
-                planeNormal = backrestCollider.transform.forward;
-            }
+        pos = PushOutByColliderPlane(pos, boxRot, backrestCollider, backrestLocalNormal, backrestExtraOffset);
+        pos = PushOutByColliderPlane(pos, boxRot, leftBolsterCollider, leftBolsterLocalNormal, leftBolsterExtraOffset);
+        pos = PushOutByColliderPlane(pos, boxRot, rightBolsterCollider, rightBolsterLocalNormal, rightBolsterExtraOffset);
 
-            // Половина толщины спинки вдоль нормали + радиус коробки вдоль этой же нормали + зазор
-            float backHalfThickness = GetColliderHalfExtentAlongAxis(backrestCollider, planeNormal);
-            float boxRadiusAlongNormal = GetBoxHalfExtentAlongAxis(boxRot, planeNormal);
-            float minAllowedDist = backHalfThickness + boxRadiusAlongNormal + surfaceClearance + backrestExtraOffset;
-
-            // Считаем от реального центра коллайдера коробки (он смещён от pivot), а не от pivot:
-            // полуразмеры выше посчитаны именно вокруг центра коллайдера.
-            Vector3 boxCenterWorld = cargoBox != null
-                ? pos + boxRot * Vector3.Scale(cargoBox.center, transform.lossyScale)
-                : pos;
-            float signedDist = Vector3.Dot(boxCenterWorld - backCenter, planeNormal);
-            if (signedDist < minAllowedDist)
-            {
-                pos += planeNormal * (minAllowedDist - signedDist);
-
-                // Гасим скорость движения коробки в сторону спинки
-                Vector3 localNormal = referenceFrame.InverseTransformDirection(planeNormal).normalized;
-                float intoBackrest = Vector3.Dot(localSlideVelocity, -localNormal);
-                if (intoBackrest > 0f)
-                {
-                    localSlideVelocity += localNormal * intoBackrest;
-                }
-            }
-        }
-
-        // 2. Передний упор
-        if (cargoBox != null && frontStopCollider != null)
-        {
-            Vector3 boxCenterOffset = boxRot * Vector3.Scale(cargoBox.center, transform.lossyScale);
-            Vector3 frontCenter = frontStopCollider.transform.TransformPoint(frontStopCollider.center);
-
-            if (Physics.ComputePenetration(
-                cargoBox, pos + boxCenterOffset, boxRot,
-                frontStopCollider, frontCenter, frontStopCollider.transform.rotation,
-                out Vector3 frontDir, out float frontDepth))
-            {
-                pos += frontDir * (frontDepth + surfaceClearance);
-                Vector3 localNormal = referenceFrame.InverseTransformDirection(frontDir).normalized;
-                float intoFront = Vector3.Dot(localSlideVelocity, -localNormal);
-                if (intoFront > 0f)
-                {
-                    localSlideVelocity += localNormal * intoFront;
-                }
-            }
-        }
-
-        // 3. Поверхность сидушки снизу
-        if (seatMeshCollider != null)
+        if (seatMeshCollider != null && seatMeshCollider.enabled)
         {
             float halfHeight = GetBoxHalfExtentAlongAxis(boxRot, referenceFrame.up);
-            Ray downRay = new Ray(pos + referenceFrame.up * 0.35f, -referenceFrame.up);
-            if (seatMeshCollider.Raycast(downRay, out RaycastHit dHit, 0.7f))
+            Ray downRay = new Ray(pos + referenceFrame.up * 0.45f, -referenceFrame.up);
+            if (seatMeshCollider.Raycast(downRay, out RaycastHit dHit, 0.9f))
             {
                 normal = dHit.normal;
-                float targetY = dHit.point.y + halfHeight + surfaceClearance;
-                if (pos.y < targetY)
-                {
-                    pos.y = targetY;
-                }
+                pos.y = dHit.point.y + halfHeight + surfaceClearance;
             }
         }
 

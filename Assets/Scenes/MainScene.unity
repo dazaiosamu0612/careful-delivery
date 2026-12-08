@@ -16146,7 +16146,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!4 &838153281
 Transform:
   m_ObjectHideFlags: 0
@@ -16179,10 +16179,10 @@ BoxCollider:
   m_LayerOverridePriority: 0
   m_IsTrigger: 0
   m_ProvidesContacts: 0
-  m_Enabled: 0
+  m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.51915455, y: 0.16500749, z: 0.52889633}
-  m_Center: {x: 0.43268824, y: 0.54984355, z: 0.20205498}
+  m_Size: {x: 0.063783646, y: 0.41878146, z: 0.17747645}
+  m_Center: {x: 0.6577358, y: 0.74598396, z: 0.02634627}
 --- !u!4 &839405172 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: e992cbc828b581d4c87f0df3fa568109, type: 3}
@@ -20503,6 +20503,59 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 22.06428, y: 0.14618938, z: 7.5045843}
   m_Center: {x: 0, y: 0.07309469, z: 0}
+--- !u!1 &1082633033
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1082633035}
+  - component: {fileID: 1082633034}
+  m_Layer: 0
+  m_Name: 1 (1)
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!65 &1082633034
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1082633033}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 0.063783646, y: 0.41878146, z: 0.17747645}
+  m_Center: {x: 0.6577358, y: 0.74598396, z: 0.02634627}
+--- !u!4 &1082633035
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1082633033}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0.0925444, y: 0, z: 0, w: 0.9957086}
+  m_LocalPosition: {x: -0.48, y: -0.041, z: 0.098}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1910046196}
+  m_LocalEulerAnglesHint: {x: -10.62, y: 0, z: 0}
 --- !u!1001 &1087724159
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -21212,13 +21265,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1098656932}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.18532357, y: 0, z: 0, w: 0.9826776}
+  m_LocalRotation: {x: -0.1662525, y: 0, z: 0, w: 0.9860832}
   m_LocalPosition: {x: 0, y: -0.041, z: 0.098}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1910046196}
-  m_LocalEulerAnglesHint: {x: -21.36, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: -19.14, y: 0, z: 0}
 --- !u!65 &1098656934
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -21238,8 +21291,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.59407234, y: 0.8797824, z: 0.15711662}
-  m_Center: {x: 0.44140816, y: 0.9450229, z: 0.102434374}
+  m_Size: {x: 0.5940723, y: 0.87978154, z: 0.07011918}
+  m_Center: {x: 0.44140816, y: 0.945023, z: 0.05893716}
 --- !u!1001 &1099698668
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -25975,6 +26028,9 @@ PrefabInstance:
       addedObject: {fileID: 838153281}
     - targetCorrespondingSourceObject: {fileID: -8679921383154817045, guid: cd9f27a00e5f7a14190931fef4d87398, type: 3}
       insertIndex: -1
+      addedObject: {fileID: 1082633035}
+    - targetCorrespondingSourceObject: {fileID: -8679921383154817045, guid: cd9f27a00e5f7a14190931fef4d87398, type: 3}
+      insertIndex: -1
       addedObject: {fileID: 1098656933}
     - targetCorrespondingSourceObject: {fileID: -8679921383154817045, guid: cd9f27a00e5f7a14190931fef4d87398, type: 3}
       insertIndex: -1
@@ -28494,17 +28550,35 @@ MonoBehaviour:
   carRigidbody: {fileID: 1910046194}
   seatMeshCollider: {fileID: 1633458619}
   backrestCollider: {fileID: 1098656934}
-  frontStopCollider: {fileID: 0}
+  leftBolsterCollider: {fileID: 1082633034}
+  rightBolsterCollider: {fileID: 838153282}
   backrestLocalNormal: {x: 0, y: 0, z: 1}
   backrestExtraOffset: 0.02
+  leftBolsterLocalNormal: {x: 1, y: 0, z: 0}
+  leftBolsterExtraOffset: 0.01
+  rightBolsterLocalNormal: {x: -1, y: 0, z: 0}
+  rightBolsterExtraOffset: 0.01
+  frontLocalNormal: {x: -0, y: -0, z: -1}
+  frontExtraOffset: 0.01
   minLocalOffset: {x: -0.12, y: -0.03, z: -0.06}
   maxLocalOffset: {x: 0.12, y: 0.05, z: 0.14}
   surfaceClearance: 0.01
   alignToNormalSpeed: 12
+  minActivitySpeed: 5.5
+  maxActivitySpeed: 28
+  minSpeedFactor: 0.25
+  maxSpeedFactor: 1
   slideAccelScale: 0.22
   slideDrag: 6.5
-  boundaryBounce: 0.15
+  lateralAccelSmoothSpeed: 14
+  maxTurnRollX: 7.5
+  turnRollScale: 8
+  minYawRateForRoll: 0.08
+  rollSmoothSpeed: 10
+  maxStraightTiltZ: 2
   tiltFromAccel: 6
+  minLongitudinalAccelForTilt: 1.2
+  pitchSmoothSpeed: 10
   integrity: 100
   damagePerUnitAccel: 0.35
   minAccelForDamage: 6
