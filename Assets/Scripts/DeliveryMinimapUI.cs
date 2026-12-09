@@ -2,396 +2,286 @@ using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UI;
-#if ENABLE_INPUT_SYSTEM
-using UnityEngine.InputSystem;
-#endif
 
-/// <summary>
-/// Карта города на UI: схема дорог и домов, маршрут до текущего заказа, метки заказов и машина.
-/// Всё строится кодом под существующим Canvas ("Karta"), ничего настраивать в инспекторе не нужно.
-/// Клавиша M — увеличить/уменьшить карту.
-/// </summary>
 public class DeliveryMinimapUI : MonoBehaviour
 {
-    private class OrderMarker
-    {
-        public RectTransform root;
-        public Image ring;
-        public Image fill;
-        public Text label;
-    }
+    private struct Marker { public RectTransform root; public Image fill; }
 
-    [Header("References (необязательно — ищутся автоматически)")]
+    [Header("References")]
     [SerializeField] private DeliveryOrderRoute deliveryRoute;
     [SerializeField] private Transform carTransform;
+    [SerializeField] private Transform mapAnchorPoint;
+    [SerializeField] private string anchorPointName = "mapAnchorPoint";
     [SerializeField] private Canvas targetCanvas;
-    [Tooltip("Если targetCanvas не задан, ищется Canvas с таким именем")]
     [SerializeField] private string canvasName = "Karta";
 
-    [Header("Layout")]
-    [Tooltip("Максимальный размер карты в углу (единицы Canvas)")]
-    [SerializeField] private Vector2 smallMapSize = new Vector2(280f, 220f);
-    [Tooltip("Максимальный размер увеличенной карты по центру экрана")]
-    [SerializeField] private Vector2 largeMapSize = new Vector2(640f, 470f);
-    [SerializeField] private float screenMargin = 12f;
-    [SerializeField] private bool startLarge = false;
+    [Header("World Space")]
+    [SerializeField] private float worldCanvasScale = 0.002f;
 
-    [Header("Map")]
-    [Tooltip("Разрешение текстуры города, пикселей на метр")]
+    [Header("Layout & Map")]
+    [SerializeField] private Vector2 mapSize = new Vector2(120f, 95f);
     [SerializeField] private float pixelsPerMeter = 3f;
+    [SerializeField] private float mapZoom = 1.6f;
 
     [Header("Colors")]
     [SerializeField] private Color panelColor = new Color(0.07f, 0.09f, 0.11f, 0.94f);
     [SerializeField] private Color routeColor = new Color(0.17f, 0.48f, 1f, 1f);
     [SerializeField] private Color routeCasingColor = Color.white;
     [SerializeField] private Color currentOrderColor = new Color(0.92f, 0.25f, 0.20f, 1f);
-    [SerializeField] private Color pendingOrderColor = new Color(0.43f, 0.49f, 0.55f, 1f);
-    [SerializeField] private Color doneOrderColor = new Color(0.18f, 0.72f, 0.45f, 1f);
     [SerializeField] private Color carColor = new Color(0.10f, 0.40f, 0.95f, 1f);
 
-    private static readonly Color32 GroundColor = new Color32(226, 229, 222, 255);
-    private static readonly Color32 RoadEdgeColor = new Color32(184, 190, 197, 255);
-    private static readonly Color32 RoadColor = new Color32(252, 252, 250, 255);
-    private static readonly Color32 BuildingEdgeColor = new Color32(146, 154, 163, 255);
-    private static readonly Color32 BuildingColor = new Color32(194, 201, 209, 255);
+    private static readonly Color32 GroundCol = new Color32(226, 229, 222, 255);
+    private static readonly Color32 RoadEdgeCol = new Color32(184, 190, 197, 255);
+    private static readonly Color32 RoadCol = new Color32(252, 252, 250, 255);
+    private static readonly Color32 BldgEdgeCol = new Color32(146, 154, 163, 255);
+    private static readonly Color32 BldgCol = new Color32(194, 201, 209, 255);
 
     private DeliveryRoadNetwork net;
-    private Canvas canvas;
+    private Canvas worldCanvas;
     private bool built;
-    private bool large;
-
-    private RectTransform panel;
-    private RectTransform headerRect;
-    private RectTransform hintRect;
-    private RectTransform mapView;
-    private RectTransform footerRect;
-    private Text headerText;
-    private Text hintText;
-    private Text footerText;
-    private UIPolyline routeCasing;
-    private UIPolyline routeLine;
-    private RectTransform carRoot;
-    private readonly List<OrderMarker> markers = new List<OrderMarker>();
-
-    private Texture2D cityTexture;
-    private Sprite circleSprite;
-    private Sprite arrowFillSprite;
-    private Sprite arrowOutlineSprite;
-
+    private RectTransform panel, headerRect, mapView, mapContent, cityRect, footerRect, carRoot;
+    private Text headerText, footerText;
+    private UIPolyline routeCasing, routeLine;
+    private readonly List<Marker> markers = new List<Marker>();
     private readonly List<Vector2> mapPoints = new List<Vector2>();
-    private int lastRouteVersion = -1;
-    private Vector3 lastDrawnCarPos;
-    private bool layoutDirty = true;
 
-    private string toastText;
+    private Texture2D cityTex;
+    private Sprite circleSpr, arrowSpr;
+    private int lastRouteVer = -1;
+    private Vector3 lastCarPos;
+    private string toast;
     private float toastUntil;
 
-    // ---------- Жизненный цикл ----------
-
-    private void OnDestroy()
-    {
-        if (deliveryRoute != null)
-        {
-            deliveryRoute.OnOrderCompleted -= HandleOrderCompleted;
-        }
-
-        if (panel != null)
-        {
-            Destroy(panel.gameObject);
-        }
-        if (cityTexture != null) Destroy(cityTexture);
-        if (circleSprite != null) DestroySprite(circleSprite);
-        if (arrowFillSprite != null) DestroySprite(arrowFillSprite);
-        if (arrowOutlineSprite != null) DestroySprite(arrowOutlineSprite);
-    }
-
-    private static void DestroySprite(Sprite s)
-    {
-        if (s.texture != null) Destroy(s.texture);
-        Destroy(s);
-    }
-
-    private void Update()
-    {
-        if (!EnsureReferences())
-        {
-            return;
-        }
-
-        if (!built)
-        {
-            BuildUI();
-        }
-
-        if (TogglePressed())
-        {
-            large = !large;
-            layoutDirty = true;
-        }
-
-        if (layoutDirty)
-        {
-            ApplyLayout();
-        }
-
-        UpdateMarkers();
-        UpdateTexts();
-    }
-
-    private bool EnsureReferences()
-    {
-        if (deliveryRoute == null)
-        {
-            deliveryRoute = FindFirstObjectByType<DeliveryOrderRoute>();
-        }
-
-        if (carTransform == null)
-        {
-            CarController car = FindFirstObjectByType<CarController>();
-            if (car != null)
-            {
-                carTransform = car.transform;
-            }
-        }
-
-        if (deliveryRoute == null || carTransform == null)
-        {
-            return false;
-        }
-
-        net = deliveryRoute.Roads;
-        return net != null && net.IsValid;
-    }
-
-    /// <summary>Задаёт ссылки до первого кадра (используется автозапуском).</summary>
     public void Initialize(DeliveryOrderRoute route, Transform car)
     {
         deliveryRoute = route;
         carTransform = car;
     }
 
-    private static bool TogglePressed()
+    private void OnDestroy()
     {
-#if ENABLE_INPUT_SYSTEM
-        return Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame;
-#elif ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetKeyDown(KeyCode.M);
-#else
-        return false;
-#endif
+        if (deliveryRoute != null) deliveryRoute.OnOrderCompleted -= OnOrderDone;
+        if (worldCanvas != null) Destroy(worldCanvas.gameObject);
+        if (cityTex != null) Destroy(cityTex);
+        DestroySpr(circleSpr);
+        DestroySpr(arrowSpr);
     }
 
-    // ---------- Построение UI ----------
+    private static void DestroySpr(Sprite s)
+    {
+        if (s == null) return;
+        if (s.texture != null) Destroy(s.texture);
+        Destroy(s);
+    }
 
-    private void BuildUI()
+    private void Update()
+    {
+        if (!Ready()) return;
+        if (!built) Build();
+
+        UpdateWorldCanvasPose();
+        UpdateMapTransform();
+        UpdateMarkers();
+        UpdateTexts();
+    }
+
+    private bool Ready()
+    {
+        if (deliveryRoute == null) deliveryRoute = FindFirstObjectByType<DeliveryOrderRoute>();
+        if (carTransform == null)
+        {
+            CarController c = FindFirstObjectByType<CarController>();
+            if (c != null) carTransform = c.transform;
+        }
+        if (mapAnchorPoint == null && !string.IsNullOrEmpty(anchorPointName))
+        {
+            GameObject foundAnchor = GameObject.Find(anchorPointName);
+            if (foundAnchor != null) mapAnchorPoint = foundAnchor.transform;
+        }
+        if (deliveryRoute == null || carTransform == null) return false;
+        net = deliveryRoute.Roads;
+        return net != null && net.IsValid;
+    }
+
+    private void Build()
     {
         built = true;
-        large = startLarge;
-        canvas = FindOrCreateCanvas();
+        worldCanvas = GetOrCreateWorldCanvas();
+        PositionCanvasAtAnchor(worldCanvas);
 
-        circleSprite = MakePolygonSprite(null, 64);
-        Vector2[] arrow =
-        {
-            new Vector2(0.50f, 0.96f),
-            new Vector2(0.90f, 0.06f),
-            new Vector2(0.50f, 0.28f),
-            new Vector2(0.10f, 0.06f)
-        };
-        arrowFillSprite = MakePolygonSprite(arrow, 64);
-        arrowOutlineSprite = MakePolygonSprite(ScalePolygon(arrow, new Vector2(0.5f, 0.42f), 1.28f), 64);
+        circleSpr = MakeCircleSprite(48);
+        arrowSpr = MakeArrowSprite(48);
 
-        panel = NewRect("DeliveryMap", canvas.transform);
+        panel = MakeRect("DeliveryMap", worldCanvas.transform);
         Image bg = panel.gameObject.AddComponent<Image>();
         bg.color = panelColor;
         bg.raycastTarget = false;
 
-        headerText = NewText("Header", panel, 15, TextAnchor.MiddleLeft, FontStyle.Bold, Color.white, out headerRect);
-        hintText = NewText("Hint", panel, 11, TextAnchor.MiddleRight, FontStyle.Normal, new Color(1f, 1f, 1f, 0.55f), out hintRect);
-
-        mapView = NewRect("MapView", panel);
+        headerText = MakeText("Header", panel, 10, TextAnchor.MiddleLeft, FontStyle.Bold, Color.white, out headerRect);
+        mapView = MakeRect("MapView", panel);
         mapView.gameObject.AddComponent<RectMask2D>();
 
-        cityTexture = BakeCityTexture(net, pixelsPerMeter);
-        RectTransform city = NewRect("City", mapView);
-        Stretch(city);
-        RawImage cityImage = city.gameObject.AddComponent<RawImage>();
-        cityImage.texture = cityTexture;
-        cityImage.raycastTarget = false;
+        mapContent = MakeRect("MapContent", mapView);
+        mapContent.anchorMin = mapContent.anchorMax = mapContent.pivot = new Vector2(0.5f, 0.5f);
+        mapContent.anchoredPosition = Vector2.zero;
 
-        routeCasing = NewPolyline("RouteCasing", mapView, routeCasingColor, 8f);
-        routeLine = NewPolyline("Route", mapView, routeColor, 4.5f);
+        cityTex = BakeCity();
+        cityRect = MakeRect("City", mapContent);
+        cityRect.anchorMin = cityRect.anchorMax = cityRect.pivot = new Vector2(0.5f, 0.5f);
+        RawImage raw = cityRect.gameObject.AddComponent<RawImage>();
+        raw.texture = cityTex;
+        raw.raycastTarget = false;
 
-        int count = deliveryRoute.OrderCount;
-        for (int i = 0; i < count; i++)
-        {
-            markers.Add(NewOrderMarker(i + 1));
-        }
+        routeCasing = MakeLine("RouteCasing", routeCasingColor, 4f);
+        routeLine = MakeLine("Route", routeColor, 2.2f);
 
-        carRoot = NewRect("Car", mapView);
+        for (int i = 0; i < deliveryRoute.OrderCount; i++) markers.Add(MakeOrderMarker(i + 1));
+
+        carRoot = MakeRect("Car", mapView);
         carRoot.anchorMin = carRoot.anchorMax = carRoot.pivot = new Vector2(0.5f, 0.5f);
-        carRoot.sizeDelta = new Vector2(30f, 30f);
-        Image outline = NewImage("Outline", carRoot, arrowOutlineSprite, Color.white);
-        Stretch(outline.rectTransform);
-        Image fill = NewImage("Fill", carRoot, arrowFillSprite, carColor);
-        Stretch(fill.rectTransform);
+        carRoot.anchoredPosition = Vector2.zero;
+        carRoot.sizeDelta = new Vector2(14f, 14f);
+        carRoot.localEulerAngles = Vector3.zero;
+        Stretch(MakeImg("Arrow", carRoot, arrowSpr, carColor).rectTransform);
 
-        footerText = NewText("Footer", panel, 13, TextAnchor.MiddleLeft, FontStyle.Normal, new Color(1f, 1f, 1f, 0.9f), out footerRect);
+        footerText = MakeText("Footer", panel, 8, TextAnchor.MiddleLeft, FontStyle.Normal, new Color(1f, 1f, 1f, 0.9f), out footerRect);
+        deliveryRoute.OnOrderCompleted += OnOrderDone;
 
-        deliveryRoute.OnOrderCompleted += HandleOrderCompleted;
-        layoutDirty = true;
+        ApplyLayout();
+        UpdateWorldCanvasPose();
     }
 
-    private Canvas FindOrCreateCanvas()
+    private Canvas GetOrCreateWorldCanvas()
     {
-        if (targetCanvas != null)
+        Canvas c = targetCanvas;
+        if (c == null)
         {
-            return targetCanvas;
-        }
-
-        Canvas best = null;
-        Canvas[] all = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        for (int i = 0; i < all.Length; i++)
-        {
-            Canvas c = all[i];
-            if (c == null || !c.isRootCanvas)
+            foreach (Canvas found in FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                continue;
-            }
-
-            if (c.name == canvasName)
-            {
-                return c;
-            }
-
-            if (best == null && c.renderMode != RenderMode.WorldSpace)
-            {
-                best = c;
+                if (found != null && found.name == canvasName)
+                {
+                    c = found;
+                    break;
+                }
             }
         }
 
-        if (best != null)
+        if (c == null)
         {
-            return best;
+            GameObject go = new GameObject(string.IsNullOrEmpty(canvasName) ? "DeliveryWorldCanvas" : canvasName);
+            c = go.AddComponent<Canvas>();
         }
 
-        GameObject go = new GameObject("DeliveryCanvas");
-        Canvas created = go.AddComponent<Canvas>();
-        created.renderMode = RenderMode.ScreenSpaceOverlay;
-        created.sortingOrder = 50;
+        c.renderMode = RenderMode.WorldSpace;
+        c.worldCamera = Camera.main;
+        return c;
+    }
 
-        CanvasScaler scaler = go.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(800f, 600f);
-        scaler.matchWidthOrHeight = 0f;
-        return created;
+    private void PositionCanvasAtAnchor(Canvas c)
+    {
+        if (c == null) return;
+        Transform anchor = mapAnchorPoint != null ? mapAnchorPoint : carTransform;
+        Transform ct = c.transform;
+
+        if (anchor != null)
+        {
+            ct.SetPositionAndRotation(anchor.position, anchor.rotation);
+            if (ct.parent != anchor)
+            {
+                ct.SetParent(anchor, true);
+            }
+        }
+
+        ct.localPosition = Vector3.zero;
+        ct.localRotation = Quaternion.identity;
+        ct.localScale = Vector3.one * Mathf.Max(0.0001f, worldCanvasScale);
+    }
+
+    private void UpdateWorldCanvasPose()
+    {
+        if (worldCanvas == null) return;
+        if (worldCanvas.worldCamera == null)
+        {
+            worldCanvas.worldCamera = Camera.main;
+        }
+        PositionCanvasAtAnchor(worldCanvas);
     }
 
     private void ApplyLayout()
     {
-        layoutDirty = false;
-
-        const float pad = 6f;
-        const float headerH = 24f;
-        const float footerH = 22f;
-
-        Vector2 maxMap = large ? largeMapSize : smallMapSize;
+        const float pad = 3f, headH = 11f, footH = 10f;
         float aspect = (net.MaxX - net.MinX) / Mathf.Max(0.01f, net.MaxZ - net.MinZ);
-        float w = Mathf.Min(maxMap.x, maxMap.y * aspect);
+        float w = Mathf.Min(mapSize.x, mapSize.y * aspect);
         float h = w / aspect;
 
-        panel.sizeDelta = new Vector2(w + pad * 2f, h + headerH + footerH + pad * 2f);
-        if (large)
-        {
-            panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
-            panel.anchoredPosition = Vector2.zero;
-        }
-        else
-        {
-            panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(1f, 1f);
-            panel.anchoredPosition = new Vector2(-screenMargin, -screenMargin);
-        }
+        panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
+        panel.anchoredPosition = Vector2.zero;
+        panel.sizeDelta = new Vector2(w + pad * 2f, h + headH + footH + pad * 2f);
 
-        PlaceTopLeft(headerRect, pad, -pad, w, headerH);
-        PlaceTopLeft(hintRect, pad, -pad, w, headerH);
-        PlaceTopLeft(mapView, pad, -(pad + headerH), w, h);
-        PlaceTopLeft(footerRect, pad, -(pad + headerH + h), w, footerH);
+        Place(headerRect, pad, -pad, w, headH);
+        Place(mapView, pad, -(pad + headH), w, h);
+        Place(footerRect, pad, -(pad + headH + h), w, footH);
 
-        float scale = large ? 1.3f : 1f;
-        for (int i = 0; i < markers.Count; i++)
-        {
-            markers[i].root.localScale = new Vector3(scale, scale, 1f);
-        }
-        carRoot.localScale = new Vector3(scale, scale, 1f);
-        routeCasing.LineWidth = 8f * scale;
-        routeLine.LineWidth = 4.5f * scale;
-
-        if (hintText != null)
-        {
-            hintText.text = large ? "M — свернуть" : "M — увеличить";
-        }
-
-        lastRouteVersion = -1;   // перерисовать маршрут под новый размер
+        mapContent.sizeDelta = new Vector2(w, h);
+        cityRect.sizeDelta = new Vector2(w, h);
+        Stretch(routeCasing.rectTransform);
+        Stretch(routeLine.rectTransform);
     }
 
-    private static void PlaceTopLeft(RectTransform rt, float x, float y, float w, float h)
+    private static void Place(RectTransform rt, float x, float y, float w, float h)
     {
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
         rt.anchoredPosition = new Vector2(x, y);
         rt.sizeDelta = new Vector2(w, h);
     }
 
-    // ---------- Обновление ----------
+    private void UpdateMapTransform()
+    {
+        float yaw = Mathf.Atan2(carTransform.forward.x, carTransform.forward.z) * Mathf.Rad2Deg;
+        mapContent.localEulerAngles = new Vector3(0f, 0f, yaw);
+        mapContent.localScale = Vector3.one * Mathf.Max(0.1f, mapZoom);
+
+        Vector2 carPos = WorldToBaseMap(carTransform.position);
+        cityRect.anchoredPosition = -carPos;
+    }
 
     private void UpdateMarkers()
     {
-        Vector3 carPos = carTransform.position;
+        Vector3 carWorldPos = carTransform.position;
+        Vector2 carBasePos = WorldToBaseMap(carWorldPos);
 
-        carRoot.anchoredPosition = WorldToMap(carPos);
-        Vector3 fwd = carTransform.forward;
-        float yaw = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
-        carRoot.localEulerAngles = new Vector3(0f, 0f, -yaw);
+        int activeIndex = deliveryRoute.HasActiveTarget && !deliveryRoute.AllOrdersCompleted
+            ? deliveryRoute.CompletedOrders
+            : -1;
 
-        // Метки заказов: доставлен / текущий / ожидает.
-        int completed = deliveryRoute.CompletedOrders;
         for (int i = 0; i < markers.Count && i < deliveryRoute.OrderCount; i++)
         {
-            OrderMarker m = markers[i];
-            m.root.anchoredPosition = WorldToMap(deliveryRoute.GetOrderPosition(i));
-
-            bool done = i < completed;
-            bool current = i == completed && deliveryRoute.HasActiveTarget;
-            m.fill.color = done ? doneOrderColor : current ? currentOrderColor : pendingOrderColor;
-            float size = current ? 30f : 24f;
-            m.root.sizeDelta = new Vector2(size, size);
-        }
-
-        // Маршрут: перерисовываем при пересчёте или заметном сдвиге машины.
-        float moved = (carPos - lastDrawnCarPos).sqrMagnitude;
-        if (deliveryRoute.RouteVersion != lastRouteVersion || moved > 0.09f)
-        {
-            lastRouteVersion = deliveryRoute.RouteVersion;
-            lastDrawnCarPos = carPos;
-            RedrawRoute(carPos);
-        }
-    }
-
-    private void RedrawRoute(Vector3 carPos)
-    {
-        mapPoints.Clear();
-
-        if (deliveryRoute.HasActiveTarget && !deliveryRoute.AllOrdersCompleted)
-        {
-            IReadOnlyList<Vector3> route = deliveryRoute.RoutePoints;
-            if (route.Count >= 2)
+            Marker m = markers[i];
+            bool show = i == activeIndex;
+            m.root.gameObject.SetActive(show);
+            if (show)
             {
-                mapPoints.Add(WorldToMap(carPos));   // линия всегда начинается у машины
-                for (int i = 1; i < route.Count; i++)
-                {
-                    mapPoints.Add(WorldToMap(route[i]));
-                }
+                m.root.anchoredPosition = WorldToBaseMap(deliveryRoute.GetOrderPosition(i)) - carBasePos;
             }
         }
 
+        if (deliveryRoute.RouteVersion != lastRouteVer || (carWorldPos - lastCarPos).sqrMagnitude > 0.09f)
+        {
+            lastRouteVer = deliveryRoute.RouteVersion;
+            lastCarPos = carWorldPos;
+            RedrawRoute(carWorldPos, carBasePos);
+        }
+    }
+
+    private void RedrawRoute(Vector3 carWorldPos, Vector2 carBasePos)
+    {
+        mapPoints.Clear();
+        if (deliveryRoute.HasActiveTarget && !deliveryRoute.AllOrdersCompleted && deliveryRoute.RoutePoints.Count >= 2)
+        {
+            mapPoints.Add(WorldToBaseMap(carWorldPos) - carBasePos);
+            for (int i = 1; i < deliveryRoute.RoutePoints.Count; i++)
+                mapPoints.Add(WorldToBaseMap(deliveryRoute.RoutePoints[i]) - carBasePos);
+        }
         routeCasing.SetPoints(mapPoints);
         routeLine.SetPoints(mapPoints);
     }
@@ -405,282 +295,159 @@ public class DeliveryMinimapUI : MonoBehaviour
             return;
         }
 
-        if (deliveryRoute.AllOrdersCompleted)
-        {
-            headerText.text = "Все заказы доставлены!";
-        }
-        else
-        {
-            int current = Mathf.Min(deliveryRoute.CompletedOrders + 1, deliveryRoute.TotalOrders);
-            headerText.text = "Заказ " + current + " из " + deliveryRoute.TotalOrders;
-        }
+        headerText.text = deliveryRoute.AllOrdersCompleted
+            ? "Все заказы доставлены!"
+            : $"Заказ {Mathf.Min(deliveryRoute.CompletedOrders + 1, deliveryRoute.TotalOrders)} из {deliveryRoute.TotalOrders}";
 
-        if (Time.unscaledTime < toastUntil)
-        {
-            footerText.text = toastText;
-        }
-        else if (deliveryRoute.AllOrdersCompleted)
-        {
-            footerText.text = "Отличная работа!";
-        }
-        else
-        {
-            footerText.text = "До цели: " + FormatDistance(deliveryRoute.RouteLength);
-        }
+        if (Time.unscaledTime < toastUntil) footerText.text = toast;
+        else if (deliveryRoute.AllOrdersCompleted) footerText.text = "Отличная работа!";
+        else footerText.text = "До цели: " + FormatDist(deliveryRoute.RouteLength);
     }
 
-    private void HandleOrderCompleted(int done, int total)
+    private void OnOrderDone(int done, int total)
     {
-        toastText = done >= total ? "Последний заказ доставлен!" : "Заказ " + done + " доставлен! Следующий…";
+        toast = done >= total ? "Последний заказ доставлен!" : $"Заказ {done} доставлен! Следующий…";
         toastUntil = Time.unscaledTime + 3.5f;
     }
 
-    private static string FormatDistance(float meters)
+    private static string FormatDist(float m) =>
+        m < 1000f
+            ? Mathf.Max(10, Mathf.RoundToInt(m / 10f) * 10) + " м"
+            : (m / 1000f).ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',') + " км";
+
+    private Vector2 WorldToBaseMap(Vector3 w)
     {
-        if (meters < 1000f)
-        {
-            return Mathf.Max(10, Mathf.RoundToInt(meters / 10f) * 10) + " м";
-        }
-        return (meters / 1000f).ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',') + " км";
+        float u = Mathf.Clamp01((w.x - net.MinX) / (net.MaxX - net.MinX));
+        float v = Mathf.Clamp01((w.z - net.MinZ) / (net.MaxZ - net.MinZ));
+        Vector2 s = mapView.rect.size;
+        return new Vector2((u - 0.5f) * s.x, (v - 0.5f) * s.y);
     }
 
-    private Vector2 WorldToMap(Vector3 world)
+    private Texture2D BakeCity()
     {
-        Vector2 size = mapView.rect.size;
-        float u = (world.x - net.MinX) / (net.MaxX - net.MinX);
-        float v = (world.z - net.MinZ) / (net.MaxZ - net.MinZ);
-        u = Mathf.Clamp01(u);
-        v = Mathf.Clamp01(v);
-        return new Vector2((u - 0.5f) * size.x, (v - 0.5f) * size.y);
-    }
-
-    // ---------- Текстура города ----------
-
-    private Texture2D BakeCityTexture(DeliveryRoadNetwork network, float ppm)
-    {
-        float worldW = network.MaxX - network.MinX;
-        float worldH = network.MaxZ - network.MinZ;
-        int w = Mathf.Clamp(Mathf.CeilToInt(worldW * ppm), 64, 2048);
-        int h = Mathf.Clamp(Mathf.CeilToInt(worldH * ppm), 64, 2048);
-
+        int w = Mathf.Clamp(Mathf.CeilToInt((net.MaxX - net.MinX) * pixelsPerMeter), 64, 2048);
+        int h = Mathf.Clamp(Mathf.CeilToInt((net.MaxZ - net.MinZ) * pixelsPerMeter), 64, 2048);
         Color32[] px = new Color32[w * h];
-        for (int i = 0; i < px.Length; i++)
-        {
-            px[i] = GroundColor;
-        }
+        for (int i = 0; i < px.Length; i++) px[i] = GroundCol;
 
-        // Сначала обводки всех дорог, потом заливки — иначе обводка одной дороги закрасит соседнюю на стыках.
-        for (int i = 0; i < network.Roads.Count; i++)
-        {
-            FillFootprint(px, w, h, network, network.Roads[i], 0.7f, RoadEdgeColor);
-        }
-        for (int i = 0; i < network.Roads.Count; i++)
-        {
-            FillFootprint(px, w, h, network, network.Roads[i], 0f, RoadColor);
-        }
-        for (int i = 0; i < network.Buildings.Count; i++)
-        {
-            FillFootprint(px, w, h, network, network.Buildings[i], 0.45f, BuildingEdgeColor);
-        }
-        for (int i = 0; i < network.Buildings.Count; i++)
-        {
-            FillFootprint(px, w, h, network, network.Buildings[i], 0f, BuildingColor);
-        }
+        DrawList(px, w, h, net.Roads, 0.7f, RoadEdgeCol);
+        DrawList(px, w, h, net.Roads, 0f, RoadCol);
+        DrawList(px, w, h, net.Buildings, 0.45f, BldgEdgeCol);
+        DrawList(px, w, h, net.Buildings, 0f, BldgCol);
 
-        Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, true, false);
-        tex.name = "DeliveryCityMap";
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Trilinear;
+        Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
         tex.SetPixels32(px);
-        tex.Apply(true);
+        tex.Apply();
         return tex;
     }
 
-    private static void FillFootprint(Color32[] px, int w, int h, DeliveryRoadNetwork network,
-        DeliveryRoadNetwork.Footprint f, float inflate, Color32 color)
+    private void DrawList(Color32[] px, int w, int h, List<DeliveryRoadNetwork.Footprint> list, float inf, Color32 col)
     {
-        float sx = w / (network.MaxX - network.MinX);
-        float sz = h / (network.MaxZ - network.MinZ);
-
-        f.GetExtents(out float ex, out float ez);
-        ex += inflate;
-        ez += inflate;
-
-        int x0 = Mathf.Max(0, Mathf.FloorToInt((f.cx - ex - network.MinX) * sx));
-        int x1 = Mathf.Min(w - 1, Mathf.CeilToInt((f.cx + ex - network.MinX) * sx));
-        int y0 = Mathf.Max(0, Mathf.FloorToInt((f.cz - ez - network.MinZ) * sz));
-        int y1 = Mathf.Min(h - 1, Mathf.CeilToInt((f.cz + ez - network.MinZ) * sz));
-
-        for (int y = y0; y <= y1; y++)
+        float sx = w / (net.MaxX - net.MinX), sz = h / (net.MaxZ - net.MinZ);
+        for (int i = 0; i < list.Count; i++)
         {
-            float wz = network.MinZ + (y + 0.5f) / sz;
-            for (int x = x0; x <= x1; x++)
+            DeliveryRoadNetwork.Footprint f = list[i];
+            f.GetExtents(out float ex, out float ez);
+            int x0 = Mathf.Max(0, Mathf.FloorToInt((f.cx - ex - inf - net.MinX) * sx));
+            int x1 = Mathf.Min(w - 1, Mathf.CeilToInt((f.cx + ex + inf - net.MinX) * sx));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt((f.cz - ez - inf - net.MinZ) * sz));
+            int y1 = Mathf.Min(h - 1, Mathf.CeilToInt((f.cz + ez + inf - net.MinZ) * sz));
+            for (int y = y0; y <= y1; y++)
             {
-                float wx = network.MinX + (x + 0.5f) / sx;
-                if (f.Contains(wx, wz, inflate))
-                {
-                    px[y * w + x] = color;
-                }
+                float wz = net.MinZ + (y + 0.5f) / sz;
+                for (int x = x0; x <= x1; x++)
+                    if (f.Contains(net.MinX + (x + 0.5f) / sx, wz, inf)) px[y * w + x] = col;
             }
         }
     }
 
-    // ---------- Спрайты ----------
-
-    /// <summary>Белый спрайт с плавными краями. poly == null — круг. Точки полигона в диапазоне 0..1.</summary>
-    private static Sprite MakePolygonSprite(Vector2[] poly, int size)
+    private static Sprite MakeCircleSprite(int size)
     {
         Color32[] px = new Color32[size * size];
-        const int ss = 3;   // суперсэмплинг для гладких краёв
-
+        float r2 = 0.25f;
         for (int y = 0; y < size; y++)
-        {
             for (int x = 0; x < size; x++)
             {
-                int hits = 0;
-                for (int sy = 0; sy < ss; sy++)
-                {
-                    for (int sx = 0; sx < ss; sx++)
-                    {
-                        float u = (x + (sx + 0.5f) / ss) / size;
-                        float v = (y + (sy + 0.5f) / ss) / size;
-
-                        bool inside;
-                        if (poly == null)
-                        {
-                            float dx = u - 0.5f;
-                            float dy = v - 0.5f;
-                            inside = dx * dx + dy * dy <= 0.25f;
-                        }
-                        else
-                        {
-                            inside = PointInPolygon(poly, u, v);
-                        }
-
-                        if (inside) hits++;
-                    }
-                }
-
-                byte a = (byte)(255 * hits / (ss * ss));
-                px[y * size + x] = new Color32(255, 255, 255, a);
+                float dx = (x + 0.5f) / size - 0.5f, dy = (y + 0.5f) / size - 0.5f;
+                px[y * size + x] = new Color32(255, 255, 255, (byte)(dx * dx + dy * dy <= r2 ? 255 : 0));
             }
-        }
-
-        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
         tex.SetPixels32(px);
-        tex.Apply(false);
-        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
     }
 
-    private static bool PointInPolygon(Vector2[] poly, float x, float y)
+    private static Sprite MakeArrowSprite(int size)
     {
-        bool inside = false;
-        for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
-        {
-            if ((poly[i].y > y) != (poly[j].y > y) &&
-                x < (poly[j].x - poly[i].x) * (y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
+        Vector2[] poly = { new Vector2(0.5f, 0.96f), new Vector2(0.9f, 0.06f), new Vector2(0.5f, 0.28f), new Vector2(0.1f, 0.06f) };
+        Color32[] px = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
             {
-                inside = !inside;
+                float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+                bool inside = false;
+                for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                    if ((poly[i].y > v) != (poly[j].y > v) && u < (poly[j].x - poly[i].x) * (v - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
+                        inside = !inside;
+                px[y * size + x] = new Color32(255, 255, 255, (byte)(inside ? 255 : 0));
             }
-        }
-        return inside;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        tex.SetPixels32(px);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
     }
 
-    private static Vector2[] ScalePolygon(Vector2[] poly, Vector2 center, float scale)
+    private Marker MakeOrderMarker(int num)
     {
-        Vector2[] result = new Vector2[poly.Length];
-        for (int i = 0; i < poly.Length; i++)
-        {
-            result[i] = center + (poly[i] - center) * scale;
-        }
-        return result;
+        RectTransform root = MakeRect("Order" + num, mapContent);
+        root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 0.5f);
+        root.sizeDelta = new Vector2(10f, 10f);
+        Stretch(MakeImg("Ring", root, circleSpr, Color.white).rectTransform);
+        Image fill = MakeImg("Fill", root, circleSpr, currentOrderColor);
+        Stretch(fill.rectTransform);
+        fill.rectTransform.offsetMin = new Vector2(1.5f, 1.5f);
+        fill.rectTransform.offsetMax = new Vector2(-1.5f, -1.5f);
+        root.gameObject.SetActive(false);
+        return new Marker { root = root, fill = fill };
     }
 
-    // ---------- Помощники UI ----------
-
-    private RectTransform NewRect(string objName, Transform parent)
+    private RectTransform MakeRect(string name, Transform p)
     {
-        GameObject go = new GameObject(objName, typeof(RectTransform));
-        go.layer = parent.gameObject.layer;
-        RectTransform rt = (RectTransform)go.transform;
-        rt.SetParent(parent, false);
+        RectTransform rt = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+        rt.gameObject.layer = p.gameObject.layer;
+        rt.SetParent(p, false);
         return rt;
     }
 
     private static void Stretch(RectTransform rt)
     {
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.offsetMin = Vector2.zero;
-        rt.offsetMax = Vector2.zero;
+        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+        rt.pivot = new Vector2(0.5f, 0.5f); rt.offsetMin = rt.offsetMax = Vector2.zero;
     }
 
-    private Image NewImage(string objName, Transform parent, Sprite sprite, Color color)
+    private Image MakeImg(string name, Transform p, Sprite spr, Color col)
     {
-        RectTransform rt = NewRect(objName, parent);
-        Image img = rt.gameObject.AddComponent<Image>();
-        img.sprite = sprite;
-        img.color = color;
-        img.raycastTarget = false;
+        Image img = MakeRect(name, p).gameObject.AddComponent<Image>();
+        img.sprite = spr; img.color = col; img.raycastTarget = false;
         return img;
     }
 
-    private Text NewText(string objName, Transform parent, int fontSize, TextAnchor anchor, FontStyle style, Color color, out RectTransform rect)
+    private Text MakeText(string name, Transform p, int size, TextAnchor align, FontStyle style, Color col, out RectTransform rt)
     {
-        rect = NewRect(objName, parent);
-        Text t = rect.gameObject.AddComponent<Text>();
-        t.font = GetFont();
-        t.fontSize = fontSize;
-        t.alignment = anchor;
-        t.fontStyle = style;
-        t.color = color;
-        t.horizontalOverflow = HorizontalWrapMode.Overflow;
-        t.verticalOverflow = VerticalWrapMode.Overflow;
+        rt = MakeRect(name, p);
+        Text t = rt.gameObject.AddComponent<Text>();
+        t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf") ?? Font.CreateDynamicFontFromOSFont("Arial", 16);
+        t.fontSize = size; t.alignment = align; t.fontStyle = style; t.color = col;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
         t.raycastTarget = false;
         return t;
     }
 
-    private UIPolyline NewPolyline(string objName, Transform parent, Color color, float width)
+    private UIPolyline MakeLine(string name, Color col, float w)
     {
-        RectTransform rt = NewRect(objName, parent);
-        Stretch(rt);
-        UIPolyline line = rt.gameObject.AddComponent<UIPolyline>();
-        line.color = color;
-        line.LineWidth = width;
-        return line;
-    }
-
-    private OrderMarker NewOrderMarker(int number)
-    {
-        OrderMarker m = new OrderMarker();
-        m.root = NewRect("Order" + number, mapView);
-        m.root.anchorMin = m.root.anchorMax = m.root.pivot = new Vector2(0.5f, 0.5f);
-        m.root.sizeDelta = new Vector2(24f, 24f);
-
-        m.ring = NewImage("Ring", m.root, circleSprite, Color.white);
-        Stretch(m.ring.rectTransform);
-
-        m.fill = NewImage("Fill", m.root, circleSprite, pendingOrderColor);
-        Stretch(m.fill.rectTransform);
-        m.fill.rectTransform.offsetMin = new Vector2(2.5f, 2.5f);
-        m.fill.rectTransform.offsetMax = new Vector2(-2.5f, -2.5f);
-
-        m.label = NewText("Label", m.root, 13, TextAnchor.MiddleCenter, FontStyle.Bold, Color.white, out RectTransform labelRect);
-        Stretch(labelRect);
-        m.label.text = number.ToString();
-        return m;
-    }
-
-    private static Font GetFont()
-    {
-        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        if (font == null)
-        {
-            font = Font.CreateDynamicFontFromOSFont("Arial", 16);
-        }
-        return font;
+        UIPolyline l = MakeRect(name, mapContent).gameObject.AddComponent<UIPolyline>();
+        Stretch(l.rectTransform);
+        l.color = col; l.LineWidth = w;
+        return l;
     }
 }

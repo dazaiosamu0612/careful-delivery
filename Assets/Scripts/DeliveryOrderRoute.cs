@@ -2,11 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>
-/// Логика доставки: несколько заказов подряд, текущая цель и маршрут до неё по дорогам.
-/// Маршрут пересчитывается по ходу движения; когда заказ доставлен, цель переключается на следующий.
-/// Если deliverySpots пуст, точки заказов подбираются автоматически у домов города.
-/// </summary>
 public class DeliveryOrderRoute : MonoBehaviour
 {
     [Serializable]
@@ -25,6 +20,10 @@ public class DeliveryOrderRoute : MonoBehaviour
     [Header("References")]
     [Tooltip("Машина. Если пусто — берётся объект с CarController")]
     [SerializeField] private Transform carTransform;
+    [Tooltip("Rigidbody машины для проверки остановки и блокировки движения")]
+    [SerializeField] private Rigidbody carRigidbody;
+    [Tooltip("Компонент управления машиной (отключается при завершении всех заказов)")]
+    [SerializeField] private CarController carController;
     [Tooltip("Необязательная 3D-линия маршрута в мире (для карты не нужна)")]
     [SerializeField] private LineRenderer routeLine;
 
@@ -32,12 +31,22 @@ public class DeliveryOrderRoute : MonoBehaviour
     [Tooltip("Ручные точки заказов. Если пусто — точки подбираются автоматически")]
     [SerializeField] private List<DeliverySpot> deliverySpots = new List<DeliverySpot>();
     [SerializeField] private int ordersCount = 3;
-    [Tooltip("Заказ считается доставленным, когда машина ближе этого расстояния (м)")]
+    [Tooltip("Заказ можно сдать, когда машина ближе этого расстояния (м)")]
     [SerializeField] private float deliveryRadius = 6.0f;
+    [Tooltip("Максимальная скорость (м/с), при которой машина считается остановившейся (~0.8 м/с ≈ 3 км/ч)")]
+    [SerializeField] private float stopSpeedThreshold = 0.8f;
+    [Tooltip("Задержка после остановки в секундах (0 — засчитывать сразу при остановке)")]
+    [SerializeField] private float stopHoldDuration = 0f;
     [SerializeField] private float maxDistanceFromHouse = 18f;
     [SerializeField] private LayerMask roadMask = ~0;
     [SerializeField] private float roadSnapMaxDistance = 8f;
     [SerializeField] private float lineHeightOffset = 0.25f;
+
+    [Header("Finish Lock")]
+    [Tooltip("Блокировать движение машины после выполнения всех заказов")]
+    [SerializeField] private bool lockMovementOnComplete = true;
+    [Tooltip("Переводить Rigidbody в isKinematic при завершении")]
+    [SerializeField] private bool freezeRigidbodyOnComplete = true;
 
     [Header("Auto Spots (если deliverySpots пуст)")]
     [Tooltip("Имена дорожных объектов начинаются с этого префикса")]
@@ -55,25 +64,18 @@ public class DeliveryOrderRoute : MonoBehaviour
     [SerializeField] private float routeRecalcMinMove = 3f;
     [SerializeField] private float routeSimplifyTolerance = 1.5f;
 
-    // ---------- Публичное состояние ----------
     public int CompletedOrders { get; private set; }
     public int TotalOrders => orders.Count > 0 ? orders.Count : Mathf.Max(1, ordersCount);
     public bool AllOrdersCompleted => orders.Count > 0 && CompletedOrders >= orders.Count;
+    public bool IsMovementLocked { get; private set; }
     public Vector3 CurrentTargetPosition { get; private set; }
     public bool HasActiveTarget { get; private set; }
 
-    /// <summary>Сколько заказов реально создано (может быть меньше ordersCount, если мало домов).</summary>
     public int OrderCount => orders.Count;
     public Vector3 GetOrderPosition(int index) => orders[index];
-
-    /// <summary>Дорожная сеть города (null до Start).</summary>
     public DeliveryRoadNetwork Roads { get; private set; }
-
-    /// <summary>Маршрут от машины до текущей цели (мировые координаты).</summary>
     public IReadOnlyList<Vector3> RoutePoints => routePoints;
-    /// <summary>Длина маршрута по дорогам, метры.</summary>
     public float RouteLength { get; private set; }
-    /// <summary>Растёт при каждом пересчёте маршрута.</summary>
     public int RouteVersion { get; private set; }
 
     public event Action<int, int> OnOrderCompleted;
@@ -84,28 +86,55 @@ public class DeliveryOrderRoute : MonoBehaviour
     private readonly List<Vector3> routeScratch = new List<Vector3>();
 
     private float routeTimer;
+    private float stopTimer;
     private Vector3 lastRouteCarPos;
+    private Vector3 prevCarPos;
+    private bool hasPrevCarPos;
     private bool routeDirty = true;
     private bool initialized;
 
-    /// <summary>Задаёт машину до первого кадра (используется автозапуском).</summary>
     public void Initialize(Transform car)
     {
         if (carTransform == null)
         {
             carTransform = car;
         }
+        ResolveCarComponents();
+    }
+
+    private void ResolveCarComponents()
+    {
+        if (carController == null)
+        {
+            if (carTransform != null)
+            {
+                carController = carTransform.GetComponentInParent<CarController>() ?? carTransform.GetComponentInChildren<CarController>();
+            }
+            if (carController == null)
+            {
+                carController = FindFirstObjectByType<CarController>();
+            }
+        }
+
+        if (carTransform == null && carController != null)
+        {
+            carTransform = carController.transform;
+        }
+
+        if (carRigidbody == null && carTransform != null)
+        {
+            carRigidbody = carTransform.GetComponentInParent<Rigidbody>() ?? carTransform.GetComponentInChildren<Rigidbody>();
+        }
     }
 
     private void Start()
     {
-        if (carTransform == null)
+        ResolveCarComponents();
+
+        if (carTransform != null)
         {
-            CarController car = FindFirstObjectByType<CarController>();
-            if (car != null)
-            {
-                carTransform = car.transform;
-            }
+            prevCarPos = carTransform.position;
+            hasPrevCarPos = true;
         }
 
         Roads = DeliveryRoadNetwork.BuildFromScene(roadNamePrefix, buildingNamePrefix);
@@ -133,16 +162,38 @@ public class DeliveryOrderRoute : MonoBehaviour
             return;
         }
 
+        if (IsMovementLocked)
+        {
+            EnforceMovementLock();
+            return;
+        }
+
+        float speed = GetCarHorizontalSpeed(Time.deltaTime);
+
         if (!AllOrdersCompleted && HasActiveTarget)
         {
             Vector3 car = carTransform.position;
             float dx = car.x - CurrentTargetPosition.x;
             float dz = car.z - CurrentTargetPosition.z;
+            bool inZone = dx * dx + dz * dz <= deliveryRadius * deliveryRadius;
 
-            if (dx * dx + dz * dz <= deliveryRadius * deliveryRadius)
+            if (inZone && speed <= stopSpeedThreshold)
             {
-                CompleteCurrentOrder();
+                stopTimer += Time.deltaTime;
+                if (stopTimer >= stopHoldDuration)
+                {
+                    stopTimer = 0f;
+                    CompleteCurrentOrder();
+                }
             }
+            else
+            {
+                stopTimer = 0f;
+            }
+        }
+        else
+        {
+            stopTimer = 0f;
         }
 
         routeTimer += Time.deltaTime;
@@ -159,12 +210,82 @@ public class DeliveryOrderRoute : MonoBehaviour
         }
     }
 
-    // ---------- Заказы ----------
+    private void FixedUpdate()
+    {
+        if (IsMovementLocked)
+        {
+            EnforceMovementLock();
+        }
+    }
+
+    private void LockCarMovement()
+    {
+        if (!lockMovementOnComplete)
+        {
+            return;
+        }
+
+        IsMovementLocked = true;
+        ResolveCarComponents();
+
+        if (carController != null)
+        {
+            carController.enabled = false;
+        }
+
+        EnforceMovementLock();
+    }
+
+    private void EnforceMovementLock()
+    {
+        if (carRigidbody != null)
+        {
+            if (!carRigidbody.isKinematic)
+            {
+                carRigidbody.linearVelocity = Vector3.zero;
+                carRigidbody.angularVelocity = Vector3.zero;
+            }
+            if (freezeRigidbodyOnComplete)
+            {
+                carRigidbody.isKinematic = true;
+            }
+        }
+    }
+
+    private float GetCarHorizontalSpeed(float dt)
+    {
+        Vector3 currentPos = carTransform.position;
+
+        if (carRigidbody != null)
+        {
+            prevCarPos = currentPos;
+            hasPrevCarPos = true;
+            if (carRigidbody.isKinematic)
+            {
+                return 0f;
+            }
+            Vector3 vel = carRigidbody.linearVelocity;
+            return Mathf.Sqrt(vel.x * vel.x + vel.z * vel.z);
+        }
+
+        if (!hasPrevCarPos || dt <= 0.0001f)
+        {
+            prevCarPos = currentPos;
+            hasPrevCarPos = true;
+            return 0f;
+        }
+
+        float dx = currentPos.x - prevCarPos.x;
+        float dz = currentPos.z - prevCarPos.z;
+        prevCarPos = currentPos;
+        return Mathf.Sqrt(dx * dx + dz * dz) / dt;
+    }
 
     private void BuildOrders()
     {
         orders.Clear();
         CompletedOrders = 0;
+        IsMovementLocked = false;
         int wanted = Mathf.Max(1, ordersCount);
 
         if (HasManualSpots())
@@ -246,7 +367,6 @@ public class DeliveryOrderRoute : MonoBehaviour
             return;
         }
 
-        // Точка у каждого дома, до которой можно доехать.
         List<Vector3> curbPoints = new List<Vector3>();
         for (int i = 0; i < Roads.Buildings.Count; i++)
         {
@@ -259,7 +379,6 @@ public class DeliveryOrderRoute : MonoBehaviour
         Vector3 start = carTransform != null ? carTransform.position : Vector3.zero;
         float baseY = carTransform != null ? carTransform.position.y : 0f;
 
-        // Подбираем точки; если места не хватает, постепенно ослабляем требования к расстояниям.
         float separation = minOrderSeparation;
         float fromStart = minDistanceFromStart;
         List<Vector3> chosen = new List<Vector3>();
@@ -298,7 +417,6 @@ public class DeliveryOrderRoute : MonoBehaviour
             fromStart *= 0.6f;
         }
 
-        // Порядок объезда: каждый следующий заказ — ближайший к предыдущей точке.
         Vector3 current = start;
         while (chosen.Count > 0)
         {
@@ -370,6 +488,7 @@ public class DeliveryOrderRoute : MonoBehaviour
                 routeLine.enabled = false;
             }
 
+            LockCarMovement();
             AllDeliveriesCompleted?.Invoke();
             return;
         }
@@ -377,8 +496,6 @@ public class DeliveryOrderRoute : MonoBehaviour
         SelectCurrentTarget();
         RecalculateRoute();
     }
-
-    // ---------- Маршрут ----------
 
     private void RecalculateRoute()
     {
