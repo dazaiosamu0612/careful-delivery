@@ -40,14 +40,16 @@ public class CargoSeatPhysics : MonoBehaviour
     [Tooltip("Скорость (м/с), при которой активность достигает максимума (~28 м/с = 100 км/ч)")]
     [SerializeField] private float maxActivitySpeed = 28f;
     [Tooltip("Множитель активности на низкой скорости")]
-    [SerializeField, Range(0.05f, 1f)] private float minSpeedFactor = 0.25f;
+    [SerializeField, Range(0.05f, 1f)] private float minSpeedFactor = 0.2f;
     [Tooltip("Множитель активности на высокой скорости")]
     [SerializeField, Range(0.1f, 2f)] private float maxSpeedFactor = 1.0f;
 
     [Header("Realistic Sliding Physics")]
     [SerializeField] private float slideAccelScale = 0.16f;
-    [SerializeField] private float slideDrag = 8.0f;
-    [SerializeField] private float lateralAccelSmoothSpeed = 14f;
+    [SerializeField] private float lateralTurnSlideScale = 0.12f;
+    [SerializeField] private float maxLateralAccelForSlide = 3.0f;
+    [SerializeField] private float slideDrag = 10.0f;
+    [SerializeField] private float lateralSmoothSpeed = 7f;
 
     [Tooltip("Макс. наклон по X при поворотах (градусы)")]
     [SerializeField] private float maxTurnRollX = 7.5f;
@@ -79,7 +81,7 @@ public class CargoSeatPhysics : MonoBehaviour
     private Vector3 localSlideVelocity;
     private Vector3 prevCarVelocity;
     private bool hasPrevVelocity;
-    private float smoothedLateralAccelX;
+    private float smoothedLateralForceX;
     private float currentRollX;
     private float currentTiltZ;
 
@@ -164,6 +166,7 @@ public class CargoSeatPhysics : MonoBehaviour
 
         float dt = Time.fixedDeltaTime;
         Vector3 carVel = carRigidbody.linearVelocity;
+        float speedMs = carVel.magnitude;
 
         if (!hasPrevVelocity)
         {
@@ -175,17 +178,23 @@ public class CargoSeatPhysics : MonoBehaviour
         Vector3 carAccelWorld = (carVel - prevCarVelocity) / Mathf.Max(dt, 0.0001f);
         prevCarVelocity = carVel;
 
-        float speedFactor = GetSpeedActivityFactor(carVel.magnitude);
+        float speedFactor = GetSpeedActivityFactor(speedMs);
         Vector3 localAccel = referenceFrame.InverseTransformDirection(carAccelWorld);
+        Vector3 localAngularVel = referenceFrame.InverseTransformDirection(carRigidbody.angularVelocity);
+        float yawRate = localAngularVel.y;
 
-        smoothedLateralAccelX = Mathf.Lerp(
-            smoothedLateralAccelX,
-            localAccel.x,
-            Mathf.Clamp01(lateralAccelSmoothSpeed * dt)
+        // Плавная боковая сила от поворота и демпфированного бокового ускорения без рывков на 10 км/ч
+        float clampedLatAccel = Mathf.Clamp(localAccel.x, -maxLateralAccelForSlide, maxLateralAccelForSlide);
+        float rawLateralForceX = (-clampedLatAccel * slideAccelScale * 0.35f - yawRate * speedMs * lateralTurnSlideScale) * speedFactor;
+
+        smoothedLateralForceX = Mathf.Lerp(
+            smoothedLateralForceX,
+            rawLateralForceX,
+            Mathf.Clamp01(lateralSmoothSpeed * dt)
         );
 
         Vector3 drivingForceLocal = new Vector3(
-            -smoothedLateralAccelX * slideAccelScale * speedFactor,
+            smoothedLateralForceX,
             0f,
             -localAccel.z * slideAccelScale * speedFactor
         );
@@ -194,11 +203,9 @@ public class CargoSeatPhysics : MonoBehaviour
         localSlideVelocity = Vector3.Lerp(localSlideVelocity, Vector3.zero, Mathf.Clamp01(slideDrag * dt));
 
         localOffset += localSlideVelocity * dt;
-        localOffset.y = Mathf.Lerp(localOffset.y, 0f, Mathf.Clamp01(14f * dt));
+        localOffset.y = 0f;
         localOffset = ClampOffsetToBounds(localOffset);
 
-        Vector3 localAngularVel = referenceFrame.InverseTransformDirection(carRigidbody.angularVelocity);
-        float yawRate = localAngularVel.y;
         float targetRollX = Mathf.Abs(yawRate) > minYawRateForRoll
             ? Mathf.Clamp(-yawRate * turnRollScale * speedFactor, -maxTurnRollX, maxTurnRollX)
             : 0f;
@@ -211,13 +218,15 @@ public class CargoSeatPhysics : MonoBehaviour
 
         Quaternion inertiaTilt = Quaternion.Euler(currentRollX, 0f, currentTiltZ);
         Quaternion baseRot = referenceFrame.rotation * initialLocalRot * inertiaTilt;
+        Quaternion stablePlaneRot = referenceFrame.rotation * initialLocalRot;
 
         Vector3 desiredWorldPos = referenceFrame.TransformPoint(initialLocalPos + localOffset);
         Vector3 surfaceNormal;
-        Vector3 resolvedPos = ResolveCollisions(desiredWorldPos, baseRot, out surfaceNormal);
+        Vector3 resolvedPos = ResolveCollisions(desiredWorldPos, baseRot, stablePlaneRot, out surfaceNormal);
 
-        // Обновляем локальное смещение один раз после упоров
         localOffset = ClampOffsetToBounds(referenceFrame.InverseTransformPoint(resolvedPos) - initialLocalPos);
+        localOffset.y = 0f;
+
         Vector3 finalBasePos = referenceFrame.TransformPoint(initialLocalPos + localOffset);
         finalBasePos.y = resolvedPos.y;
 
@@ -285,20 +294,24 @@ public class CargoSeatPhysics : MonoBehaviour
             if (intoObstacle > 0f)
             {
                 localSlideVelocity += localNormal * intoObstacle;
+                if (Mathf.Abs(localNormal.x) > 0.5f)
+                {
+                    smoothedLateralForceX = 0f;
+                }
             }
         }
 
         return pos;
     }
 
-    private Vector3 ResolveCollisions(Vector3 worldPos, Quaternion boxRot, out Vector3 normal)
+    private Vector3 ResolveCollisions(Vector3 worldPos, Quaternion boxRot, Quaternion stablePlaneRot, out Vector3 normal)
     {
         normal = referenceFrame.up;
         Vector3 pos = worldPos;
 
         pos = PushOutByColliderPlane(pos, boxRot, backrestCollider, backrestLocalNormal, backrestExtraOffset);
-        pos = PushOutByColliderPlane(pos, boxRot, leftBolsterCollider, leftBolsterLocalNormal, leftBolsterExtraOffset);
-        pos = PushOutByColliderPlane(pos, boxRot, rightBolsterCollider, rightBolsterLocalNormal, rightBolsterExtraOffset);
+        pos = PushOutByColliderPlane(pos, stablePlaneRot, leftBolsterCollider, leftBolsterLocalNormal, leftBolsterExtraOffset);
+        pos = PushOutByColliderPlane(pos, stablePlaneRot, rightBolsterCollider, rightBolsterLocalNormal, rightBolsterExtraOffset);
 
         if (seatMeshCollider != null && seatMeshCollider.enabled)
         {
@@ -307,7 +320,11 @@ public class CargoSeatPhysics : MonoBehaviour
             if (seatMeshCollider.Raycast(downRay, out RaycastHit dHit, 0.9f))
             {
                 normal = dHit.normal;
-                pos.y = dHit.point.y + halfHeight + surfaceClearance;
+                float floorY = dHit.point.y + halfHeight + surfaceClearance;
+                if (pos.y < floorY)
+                {
+                    pos.y = floorY;
+                }
             }
         }
 
