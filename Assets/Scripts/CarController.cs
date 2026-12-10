@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using System;
 using System.Collections;
@@ -54,6 +53,10 @@ public class CarController : MonoBehaviour
     [Header("Finish Braking")]
     [SerializeField] private float finishBrakeTorque = 3500f;
     [SerializeField] private float finishBrakeDuration = 2f;
+
+    [Header("Keyboard Test")]
+    [Tooltip("Разрешить управление машиной с клавиатуры для проверки (WASD / стрелки, Space — тормоз)")]
+    [SerializeField] private bool enableKeyboardTest = true;
 
     private Rigidbody rb;
     private CarInputManager inputManager;
@@ -134,10 +137,7 @@ public class CarController : MonoBehaviour
 
     private void ReadInput()
     {
-        if (finishBraking ||
-            raceFinished ||
-            !inputManager.MozaConnected ||
-            !inputManager.IsCalibrated)
+        if (finishBraking || raceFinished)
         {
             steering = 0f;
             throttle = 0f;
@@ -145,22 +145,56 @@ public class CarController : MonoBehaviour
             return;
         }
 
-        steering = Mathf.Clamp(
-            inputManager.Steering,
-            -1f,
-            1f
-        );
+        bool wheelReady = inputManager != null &&
+                          inputManager.MozaConnected &&
+                          inputManager.IsCalibrated;
 
-        throttle = Mathf.Clamp01(
-            inputManager.Throttle
-        );
+        if (wheelReady)
+        {
+            steering = Mathf.Clamp(
+                inputManager.Steering,
+                -1f,
+                1f
+            );
 
-        brake = Mathf.Clamp01(
-            inputManager.Brake
-        );
+            throttle = Mathf.Clamp01(
+                inputManager.Throttle
+            );
 
-        if (brake > 0f)
-            throttle = 0f;
+            brake = Mathf.Clamp01(
+                inputManager.Brake
+            );
+
+            if (brake > 0f)
+                throttle = 0f;
+            return;
+        }
+
+        if (enableKeyboardTest)
+        {
+            float steerInput = 0f;
+            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) steerInput -= 1f;
+            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) steerInput += 1f;
+
+            float gasInput = 0f;
+            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) gasInput = 1f;
+
+            float brakeInput = 0f;
+            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) brakeInput = 1f;
+            if (Input.GetKey(KeyCode.Space)) brakeInput = 1f;
+
+            steering = Mathf.Clamp(steerInput, -1f, 1f);
+            throttle = Mathf.Clamp01(gasInput);
+            brake = Mathf.Clamp01(brakeInput);
+
+            if (brake > 0f)
+                throttle = 0f;
+            return;
+        }
+
+        steering = 0f;
+        throttle = 0f;
+        brake = 0f;
     }
 
     private void UpdateSteering(float speed)
@@ -222,8 +256,11 @@ public class CarController : MonoBehaviour
             return;
         }
 
-        if (!inputManager.MozaConnected ||
-            !inputManager.IsCalibrated)
+        bool wheelReady = inputManager != null &&
+                          inputManager.MozaConnected &&
+                          inputManager.IsCalibrated;
+
+        if (!wheelReady && !enableKeyboardTest)
         {
             currentThrottle = 0f;
             currentReverse = 0f;
@@ -426,7 +463,7 @@ public class CarController : MonoBehaviour
         {
             rb.AddForceAtPosition(
                 rightWheel.transform.up *
-                antiRollForce,
+                -antiRollForce,
                 rightWheel.transform.position
             );
         }
