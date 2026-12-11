@@ -6899,7 +6899,7 @@ Transform:
   m_GameObject: {fileID: 272329511}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -1, z: -0, w: 0}
-  m_LocalPosition: {x: 15.6489725, y: -14.212782, z: 19.622147}
+  m_LocalPosition: {x: -0.37432766, y: 1.1756172, z: -0.33000183}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -7728,7 +7728,7 @@ Transform:
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 1, z: -0, w: 0}
-  m_LocalPosition: {x: 16.0233, y: 14.2708, z: 19.952148}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 1
   m_Children: []
@@ -17365,7 +17365,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 944366506}
-  - component: {fileID: 944366505}
+  - component: {fileID: 944366507}
   m_Layer: 0
   m_Name: Haptic
   m_TagString: Untagged
@@ -17373,22 +17373,6 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &944366505
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 944366504}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6419b24e70c8d894fba0c1f2e43bd6f4, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  appId: 6b1bf01f5c3a8e8a51f8b5ea
-  apiKey: rjonLhfYa2LJUqkFuVGC
-  vestMotorCount: 40
-  maxSpeedForVibration: 70
 --- !u!4 &944366506
 Transform:
   m_ObjectHideFlags: 0
@@ -17404,6 +17388,19 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &944366507
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 944366504}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 300600820af0c3e48ba2786cc27d4410, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  sdkPrefab: {fileID: 1956192474}
 --- !u!4 &947049782 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: f4be66b3ded6d0247b9db2222d470123, type: 3}
@@ -26615,6 +26612,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cd9f27a00e5f7a14190931fef4d87398, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1910046201}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cd9f27a00e5f7a14190931fef4d87398, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1910046203}
     - targetCorrespondingSourceObject: {fileID: 4330996478943107188, guid: cd9f27a00e5f7a14190931fef4d87398, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1633458619}
@@ -31249,7 +31249,7 @@ Transform:
   m_GameObject: {fileID: 1727445284}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.1176, z: 0}
+  m_LocalPosition: {x: 0, y: -0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -33953,6 +33953,35 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.8786259, y: 1.4963949, z: 4.8083572}
   m_Center: {x: 0.0023097992, y: 0.73077357, z: -0.0071640015}
+--- !u!114 &1910046203
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1910046190}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6db8fccc27d0e8c42b40bcdb97b27903, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  enableHaptics: 1
+  intensity: 0.5
+  engineRpmEvent: engine_rpm
+  finishWinEvent: finish_win
+  orderDoneEvent: order_done
+  brakePulseEvent: brake_pulse
+  roadBumpEvent: road_bump
+  cornerRightEvent: corner_right
+  cornerLeftEvent: corner_left
+  minEngineSpeed: 5
+  maxEngineSpeed: 70
+  engineCooldown: 0.15
+  minTurnSpeed: 10
+  turnThreshold: 0.5
+  minCollisionSpeed: 2
+  enableKeyboardTesting: 0
+  debugLogs: 1
 --- !u!1001 &1913882739
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -34964,6 +34993,11 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 22.06428, y: 0.14618938, z: 7.5045843}
   m_Center: {x: 0, y: 0.07309469, z: 0}
+--- !u!1 &1956192474 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 1441949093026986903, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+  m_PrefabInstance: {fileID: 1005563583}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &1959174232
 PrefabInstance:
   m_ObjectHideFlags: 0
