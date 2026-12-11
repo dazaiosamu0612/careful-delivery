@@ -6935,7 +6935,7 @@ MonoBehaviour:
   m_OriginBaseGameObject: {fileID: 272329511}
   m_CameraFloorOffsetObject: {fileID: 1727445284}
   m_RequestedTrackingOriginMode: 0
-  m_CameraYOffset: 1.1176
+  m_CameraYOffset: 3
 --- !u!1001 &273971865
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -17356,6 +17356,54 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 1078097477}
   m_SourcePrefab: {fileID: 100100000, guid: e992cbc828b581d4c87f0df3fa568109, type: 3}
+--- !u!1 &944366504
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 944366506}
+  - component: {fileID: 944366505}
+  m_Layer: 0
+  m_Name: Haptic
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &944366505
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 944366504}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6419b24e70c8d894fba0c1f2e43bd6f4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  appId: 6b1bf01f5c3a8e8a51f8b5ea
+  apiKey: rjonLhfYa2LJUqkFuVGC
+  vestMotorCount: 40
+  maxSpeedForVibration: 70
+--- !u!4 &944366506
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 944366504}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -12.891644, y: 8.07538, z: 39.466297}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!4 &947049782 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: f4be66b3ded6d0247b9db2222d470123, type: 3}
@@ -19355,6 +19403,63 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 22.06428, y: 0.14618938, z: 7.5045843}
   m_Center: {x: 0, y: 0.07309469, z: 0}
+--- !u!1001 &1005563583
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 1441949093026986903, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_Name
+      value: '[bhaptics]'
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1441949093026986904, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 2129561fd5ef2284086f81f4eb432d8f, type: 3}
 --- !u!1001 &1006969818
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -33674,8 +33779,36 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6522ef19a6501e04db75bacdcb2f0444, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  smoothing: 0.05
-  impactHold: 0.12
+  motionMode: 1
+  smoothing: 0.25
+  pitchSensitivity: 0.8
+  maxPitch: 2
+  invertPitch: 0
+  rollSensitivity: 0.8
+  maxRoll: 2
+  invertRoll: 0
+  tiltSmoothTime: 0.5
+  maxTiltSpeed: 4
+  accelerationDeadZone: 0.05
+  maxLongitudinalAcceleration: 4
+  maxLateralAcceleration: 3
+  maxAccelerationChangeRate: 8
+  enableBrakeEffect: 1
+  brakePedalThreshold: 0.65
+  emergencyBrakeThreshold: 3
+  minBrakeSpeed: 1.5
+  enableCollisionEffect: 1
+  minImpactSpeed: 1.8
+  maxImpactSpeed: 10
+  impactCooldown: 0.9
+  effectAttack: 0.25
+  effectHold: 0.2
+  effectRelease: 0.45
+  heaveSensitivity: 0.3
+  maxHeave: 1.5
+  yawSensitivity: 0.5
+  maxYawRate: 15
+  debugLogs: 1
 --- !u!114 &1910046192
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -33705,10 +33838,10 @@ MonoBehaviour:
   throttleReleaseRate: 5
   engineBrakingTorque: 600
   rollingResistanceTorque: 100
-  maxSteeringAngle: 20
-  steeringSpeed: 5
-  steeringExponent: 1.5
-  highSpeedSteeringReduction: 0.5
+  maxSteeringAngle: 50
+  steeringSpeed: 10
+  steeringExponent: 0.8
+  highSpeedSteeringReduction: 0.8
   invertSteering: 0
   frontAntiroll: 2500
   rearAntiroll: 2500
@@ -37494,3 +37627,5 @@ SceneRoots:
   - {fileID: 1449510697}
   - {fileID: 2126819221}
   - {fileID: 1024651484}
+  - {fileID: 1005563583}
+  - {fileID: 944366506}
