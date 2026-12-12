@@ -1,37 +1,40 @@
 using Bhaptics.SDK2;
 using UnityEngine;
 
+/// <summary>
+/// Р“Р°СЂР°РЅС‚РёСЂСѓРµС‚, С‡С‚Рѕ РІ СЃС†РµРЅРµ РµСЃС‚СЊ СЂР°Р±РѕС‚Р°СЋС‰РёР№ SDK bHaptics. Р•СЃР»Рё SDK СѓР¶Рµ СЃС‚РѕРёС‚ РІ СЃС†РµРЅРµ вЂ” РЅРёС‡РµРіРѕ РЅРµ РґРµР»Р°РµС‚.
+/// </summary>
 public sealed class VestHapticsStartup : MonoBehaviour
 {
-    [Tooltip("Перетащи сюда префаб BhapticsSDK2 из папки bHaptics SDK")]
+    [Tooltip("РџСЂРµС„Р°Р± [bhaptics] РёР· РїР°РїРєРё SDK (РЅСѓР¶РµРЅ, С‚РѕР»СЊРєРѕ РµСЃР»Рё SDK РЅРµС‚ РІ СЃС†РµРЅРµ)")]
     [SerializeField] private GameObject sdkPrefab;
 
     private void Awake()
     {
-        // Проверяем, не загружен ли уже SDK (чтобы не создать два)
+        // Р’ VR РѕРєРЅРѕ РёРіСЂС‹ РЅРµ РІ С„РѕРєСѓСЃРµ вЂ” Р±РµР· СЌС‚РѕРіРѕ РёРіСЂР° (Рё РІРёР±СЂР°С†РёСЏ) РІСЃС‚Р°С‘С‚ РЅР° РїР°СѓР·Сѓ.
+        Application.runInBackground = true;
+
         if (FindFirstObjectByType<BhapticsSDK2>() != null)
-            return;
+        {
+            return;   // SDK СѓР¶Рµ РІ СЃС†РµРЅРµ
+        }
 
         if (sdkPrefab == null)
         {
-            Debug.LogWarning("bHaptics: Префаб SDK не назначен в инспекторе!");
+            Debug.LogWarning("bHaptics: РїСЂРµС„Р°Р± SDK РЅРµ РЅР°Р·РЅР°С‡РµРЅ Рё РІ СЃС†РµРЅРµ РµРіРѕ РЅРµС‚ вЂ” РІРёР±СЂР°С†РёРё РЅРµ Р±СѓРґРµС‚.");
             return;
         }
 
-        // Проверяем настройки (App ID и API Key)
-        var settings = BhapticsSettings.Instance;
-
+        BhapticsSettings settings = BhapticsSettings.Instance;
         if (settings == null ||
             string.IsNullOrWhiteSpace(settings.AppId) ||
             string.IsNullOrWhiteSpace(settings.ApiKey))
         {
-            Debug.LogWarning("bHaptics: Приложение не привязано. Проверь App ID и API Key в настройках bHaptics.");
+            Debug.LogWarning("bHaptics: РЅРµ Р·Р°РґР°РЅС‹ App ID / API Key РІ РЅР°СЃС‚СЂРѕР№РєР°С… bHaptics.");
             return;
         }
 
-        // Создаем SDK в сцене
         Instantiate(sdkPrefab);
-
-        Debug.Log("bHaptics: SDK успешно инициализирован.");
+        Debug.Log("bHaptics: SDK СЃРѕР·РґР°РЅ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРё.");
     }
 }
