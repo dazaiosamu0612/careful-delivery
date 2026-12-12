@@ -467,11 +467,15 @@ public sealed class VestHaptics : MonoBehaviour
 
         nextStatusLog = now + 10f;
 
+        // Перепроверяем наличие bHaptics Player прямо сейчас (результат SDK при старте мог устареть).
+        bool playerFound = false;
+        try { playerFound = BhapticsLibrary.IsBhapticsAvailableForce(false); } catch (Exception) { }
+
         string reason;
-        if (!BhapticsSDK2.IsInitialized)
-            reason = "SDK bHaptics не инициализирован (нет префаба [bhaptics] в сцене, не заданы App ID / API Key или не установлен bHaptics Player).";
+        if (!playerFound)
+            reason = "bHaptics Player не найден на этом ПК (SDK не видит установленный Player). Установи bHaptics Player, запусти его, подключи жилет и перезапусти Unity.";
         else if (!ready)
-            reason = "SDK работает, но жилет не подключён: запусти bHaptics Player и подключи жилет.";
+            reason = "bHaptics Player найден, но жилет не подключён. Открой Player, убедись, что жилет в списке устройств и подключён (Bluetooth).";
         else
             reason = "жилет подключён.";
 
