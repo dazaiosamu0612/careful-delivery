@@ -41,6 +41,7 @@ public class VRSupport : MonoBehaviour
 
     private Camera xrCamera;
     private VRHeadPose headPose;
+    private bool cockpitTracking;
     private bool recentered;
     private float readyAt = -1f;
     private float cameraSetAt;
@@ -98,7 +99,7 @@ public class VRSupport : MonoBehaviour
         if (!recentered)
         {
             recentered = true;
-            if (recenterOnSceneStart)
+            if (recenterOnSceneStart && !cockpitTracking)
             {
                 Recenter();
             }
@@ -147,8 +148,14 @@ public class VRSupport : MonoBehaviour
         nextScan = 0f;
 
         headPose = EnsureHeadPose(cam);
+        cockpitTracking = seatedTracking && headPose != null &&
+            cam.GetComponentInParent<CarController>() != null;
 
-        if (seatedTracking)
+        if (cockpitTracking)
+        {
+            headPose.UseCockpitPose();
+        }
+        else if (seatedTracking)
         {
             ApplySeatedTracking(cam);
         }
@@ -227,6 +234,12 @@ public class VRSupport : MonoBehaviour
     /// <summary>Перецентровка шлема: текущее положение и направление головы становятся «центром».</summary>
     public static void Recenter()
     {
+        if (instance != null && instance.cockpitTracking && instance.headPose != null)
+        {
+            instance.headPose.RecenterCockpit();
+            return;
+        }
+
         List<XRInputSubsystem> subsystems = new List<XRInputSubsystem>();
         SubsystemManager.GetSubsystems(subsystems);
         for (int i = 0; i < subsystems.Count; i++)

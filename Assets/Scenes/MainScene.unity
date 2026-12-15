@@ -6935,7 +6935,7 @@ MonoBehaviour:
   m_OriginBaseGameObject: {fileID: 272329511}
   m_CameraFloorOffsetObject: {fileID: 1727445284}
   m_RequestedTrackingOriginMode: 0
-  m_CameraYOffset: 3
+  m_CameraYOffset: 0
 --- !u!1001 &273971865
 PrefabInstance:
   m_ObjectHideFlags: 0
