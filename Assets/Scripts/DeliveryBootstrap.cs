@@ -55,6 +55,13 @@ public static class DeliveryBootstrap
         }
         route.Initialize(car.transform);
 
+        DeliveryAudio audio = car.GetComponent<DeliveryAudio>();
+        if (audio == null)
+        {
+            audio = car.gameObject.AddComponent<DeliveryAudio>();
+        }
+        audio.Initialize(car, route);
+
         DeliveryMinimapUI map = Object.FindFirstObjectByType<DeliveryMinimapUI>();
         if (map == null)
         {

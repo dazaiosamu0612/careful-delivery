@@ -76,6 +76,18 @@ public class CarController : MonoBehaviour
 
     public event Action FinishBrakingComplete;
 
+    public float EngineLoad => Mathf.Max(currentThrottle, currentReverse);
+
+    public float EngineSpeedRatio
+    {
+        get
+        {
+            float speed = CurrentSpeedKmh;
+            float limit = speed < 0f ? maxReverseSpeed : maxForwardSpeed;
+            return Mathf.InverseLerp(0f, limit * 3.6f, Mathf.Abs(speed));
+        }
+    }
+
     public float LeftWheelAngle =>
         frontLeftWheel.steerAngle;
 

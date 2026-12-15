@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 public class VolumeSlider : MonoBehaviour
 {
-    const string VolumeKey = "MasterVolume";
+    public const string VolumeKey = "MasterVolume";
 
     [SerializeField] private Slider slider;
 
