@@ -17,7 +17,7 @@ namespace Bhaptics.SDK2
     public class BhapticsEvent
     {
         
-        public const string ENGINERPM = "enginerpm";
+        public const string ENGINE_RPM = "engine_rpm";
         
         public const string CORNER_LEFT = "corner_left";
         
